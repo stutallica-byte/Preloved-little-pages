@@ -297,7 +297,7 @@
   let isbnRequest = 0;
   let cameraSession = 0;
   let cameraStream: MediaStream | undefined;
-  let scanTimer: number | undefined;
+  let scanControls: { stop(): void } | undefined;
 
   function setIsbnStatus(message: string) { if (isbnStatus) isbnStatus.textContent = message; }
   function normaliseIsbn(value: string) {
@@ -315,7 +315,8 @@
 
   function stopIsbnCamera() {
     cameraSession++;
-    if (scanTimer !== undefined) window.clearTimeout(scanTimer);
+    scanControls?.stop();
+    scanControls = undefined;
     cameraStream?.getTracks().forEach(track => track.stop());
     cameraStream = undefined;
     if (isbnVideo) { isbnVideo.srcObject = null; isbnVideo.hidden = true; }
@@ -358,38 +359,46 @@
 
   async function scanIsbn() {
     if (!isbnVideo || !isbnInput || !isbnScan || savingBook) return;
-    const Detector = (window as unknown as { BarcodeDetector?: new (options: {formats: string[]}) => { detect(video: HTMLVideoElement): Promise<Array<{rawValue: string}>> } }).BarcodeDetector;
-    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
-      setIsbnStatus('Camera barcode scanning is unavailable in this browser. Enter the ISBN printed below the barcode.');
-      isbnInput.focus();
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setIsbnStatus('Camera unavailable. Open this page in Safari over HTTPS, or enter the ISBN manually.');
       return;
     }
     stopIsbnCamera();
     const session = cameraSession;
     isbnScan.disabled = true;
+    if (isbnStop) isbnStop.hidden = false;
+    setIsbnStatus('Allow camera access when prompted…');
     try {
-      const detector = new Detector({formats: ['ean_13']});
-      const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}, audio: false});
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
       if (session !== cameraSession) { stream.getTracks().forEach(track => track.stop()); return; }
       cameraStream = stream;
+      isbnVideo.muted = true;
+      isbnVideo.playsInline = true;
       isbnVideo.srcObject = stream;
       isbnVideo.hidden = false;
-      if (isbnStop) isbnStop.hidden = false;
       await isbnVideo.play();
-      setIsbnStatus('Point the camera at the ISBN barcode.');
-      const tick = async () => {
-        if (session !== cameraSession) return;
-        try {
-          const matches = await detector.detect(isbnVideo);
-          if (session !== cameraSession) return;
-          const isbn = matches.map(item => normaliseIsbn(item.rawValue)).find(Boolean);
-          if (isbn) { isbnInput.value = isbn; stopIsbnCamera(); void findIsbn(); return; }
-          scanTimer = window.setTimeout(tick, 250);
-        } catch { if (session === cameraSession) { stopIsbnCamera(); setIsbnStatus('Scanning failed. Enter the ISBN manually.'); } }
-      };
-      void tick();
-    } catch {
-      if (session === cameraSession) { stopIsbnCamera(); setIsbnStatus('Camera unavailable. Enter the ISBN manually.'); }
+      const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([import('@zxing/browser'), import('@zxing/library')]);
+      if (session !== cameraSession) return;
+      const hints = new Map([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13]]]);
+      const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 200 });
+      setIsbnStatus('Point the camera at the ISBN barcode. Hold the book steady in good light.');
+      const controls = await reader.decodeFromStream(stream, isbnVideo, (result, _error, controls) => {
+        if (session !== cameraSession || !result) return;
+        const isbn = normaliseIsbn(result.getText());
+        if (!isbn) return;
+        isbnInput.value = isbn;
+        controls.stop();
+        stopIsbnCamera();
+        void findIsbn();
+      });
+      if (session !== cameraSession) { controls.stop(); return; }
+      scanControls = controls;
+    } catch (error) {
+      if (session !== cameraSession) return;
+      stopIsbnCamera();
+      setIsbnStatus(error instanceof DOMException && error.name === 'NotAllowedError'
+        ? 'Camera permission denied. Allow camera access in Safari website settings, or enter the ISBN manually.'
+        : 'Could not start the scanner. Try again in Safari or enter the ISBN manually.');
     }
   }
   isbnLookup?.addEventListener('click', findIsbn);
