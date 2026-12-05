@@ -46,10 +46,13 @@
 
       <section class="basket-summary" id="basket-summary" aria-labelledby="summary-title" hidden>
         <div class="total-row">
-          <h2 id="summary-title"><span id="total-label">Book total</span> <span>(postage not included)</span></h2>
+          <h2 id="summary-title"><span id="total-label">Book total</span></h2>
           <strong id="basket-total">£0.00</strong>
         </div>
-        <p>Postage and payment will be arranged separately. An enquiry does not reserve books; availability is confirmed separately.</p>
+        <div class="delivery-progress"><p id="delivery-message" aria-live="polite"></p><progress id="delivery-progress" max="2500" value="0" aria-label="Progress towards free delivery"></progress></div>
+        <div class="delivery-row"><span>UK postage</span><strong id="postage-total"></strong></div>
+        <div class="delivery-row grand-total"><span>Total including postage</span><strong id="grand-total"></strong></div>
+        <p>Payment and availability will be confirmed separately. An enquiry does not reserve books.</p>
         <button class="enquire-button" id="enquire-button" type="button">Enquire to Buy <span aria-hidden="true">→</span></button>
         <a class="email-fallback" id="email-fallback" hidden>Open your email app if it didn’t open automatically</a>
         <p class="enquiry-status" id="enquiry-status" role="status" aria-live="polite"></p>
@@ -122,6 +125,8 @@
     if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) return undefined;
     return Math.round(Number(normalized) * 100);
   }
+
+  function postagePence(total: number, count: number): number { return count === 0 || total >= 2500 ? 0 : 399; }
 
   function formatPrice(pence: number): string {
     return `£${(pence / 100).toFixed(2)}`;
@@ -227,6 +232,15 @@
     const availableBooks = books.filter((book) => !book.sold && !book.missing && book.pricePence !== undefined);
     const totalPence = availableBooks.reduce((total, book) => total + (book.pricePence ?? 0), 0);
     basketTotal.textContent = formatPrice(totalPence);
+    const postage = postagePence(totalPence, availableBooks.length);
+    const postageTotal = document.querySelector<HTMLElement>('#postage-total');
+    const grandTotal = document.querySelector<HTMLElement>('#grand-total');
+    const message = document.querySelector<HTMLElement>('#delivery-message');
+    const progress = document.querySelector<HTMLProgressElement>('#delivery-progress');
+    if (postageTotal) postageTotal.textContent = availableBooks.length === 0 ? '—' : postage === 0 ? 'FREE' : formatPrice(postage);
+    if (grandTotal) grandTotal.textContent = formatPrice(totalPence + postage);
+    if (message) message.textContent = totalPence >= 2500 ? "You've unlocked FREE delivery!" : "You're only " + formatPrice(2500 - totalPence) + " away from FREE delivery!";
+    if (progress) progress.value = Math.min(totalPence, 2500);
     totalLabel.textContent = availableBooks.length === books.length ? 'Book total' : 'Available books subtotal';
   }
 
@@ -364,9 +378,10 @@
         ...lines,
         '',
         `Total for books: ${formatPrice(totalPence)}`,
+        `UK postage: ${postagePence(totalPence, books.length) === 0 ? "FREE" : formatPrice(postagePence(totalPence, books.length))}`,
+        `Total including postage: ${formatPrice(totalPence + postagePence(totalPence, books.length))}`,
         '',
-        'Please confirm current availability, postage costs and payment arrangements.',
-        'Postage and payment will be arranged separately.',
+        'Please confirm current availability and payment arrangements.',
         'I understand this enquiry does not reserve the books and availability must be confirmed.',
         '',
         'Thank you.',
@@ -399,6 +414,11 @@
 </script>
 
 <style>
+  .delivery-progress { margin: 12px 0; color: #355747; }
+  .delivery-progress p { font-weight: 600; }
+  .delivery-progress progress { width: 100%; height: 9px; accent-color: #76946d; display: block; }
+  .delivery-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; color: #355747; font-size: 14px; }
+  .grand-total { border-top: 1px solid #dce8d9; font-weight: 700; }
   :root {
     --ink: #263d32;
     --green: #355747;
