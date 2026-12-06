@@ -69,12 +69,63 @@
         <span>Small pages. Big-hearted stories.</span>
       </div>
     </footer>
+    <dialog class="photo-viewer" aria-label="Enlarged product photo">
+      <div class="viewer-toolbar">
+        <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+        <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+        <button type="button" data-close aria-label="Close photo" autofocus>×</button>
+      </div>
+      <div class="viewer-stage"><img class="viewer-image" alt="" /></div>
+      <p class="viewer-caption"></p>
+    </dialog>
   </body>
 </html>
 
 <script>
   import { addToyBasketId, getToyBasketIds, normalizeBookId, onBasketChange, getBasketCount } from '../lib/basket';
   import { getSupabaseClient } from '../lib/supabase';
+
+  const viewer = document.querySelector<HTMLDialogElement>('.photo-viewer')!;
+  const viewerImage = viewer.querySelector<HTMLImageElement>('.viewer-image')!;
+  const stage = viewer.querySelector<HTMLDivElement>('.viewer-stage')!;
+  const caption = viewer.querySelector<HTMLParagraphElement>('.viewer-caption')!;
+  let zoom = 1;
+  let trigger: HTMLButtonElement | null = null;
+  let pinchStart = 0;
+  let pinchZoom = 1;
+  function setZoom(value: number) {
+    zoom = Math.max(1, Math.min(4, value));
+    viewerImage.style.width = (zoom * 100) + '%';
+    viewerImage.style.height = (zoom * 100) + '%';
+  }
+  function openPhoto(url: string, title: string, button: HTMLButtonElement) {
+    trigger = button;
+    viewerImage.src = url;
+    viewerImage.alt = title;
+    caption.textContent = title;
+    setZoom(1);
+    viewer.showModal();
+    stage.scrollTo(0, 0);
+  }
+  viewer.querySelector('[data-close]')?.addEventListener('click', () => viewer.close());
+  viewer.querySelector('[data-zoom="in"]')?.addEventListener('click', () => setZoom(zoom + .5));
+  viewer.querySelector('[data-zoom="out"]')?.addEventListener('click', () => setZoom(zoom - .5));
+  viewer.addEventListener('click', event => { if (event.target === viewer) viewer.close(); });
+  viewer.addEventListener('close', () => { viewerImage.removeAttribute('src'); trigger?.focus(); trigger = null; });
+  stage.addEventListener('touchstart', event => {
+    if (event.touches.length === 2) {
+      pinchStart = Math.hypot(event.touches[0].clientX - event.touches[1].clientX, event.touches[0].clientY - event.touches[1].clientY);
+      pinchZoom = zoom;
+    }
+  }, { passive: true });
+  stage.addEventListener('touchmove', event => {
+    if (event.touches.length !== 2 || !pinchStart) return;
+    event.preventDefault();
+    const distance = Math.hypot(event.touches[0].clientX - event.touches[1].clientX, event.touches[0].clientY - event.touches[1].clientY);
+    setZoom(pinchZoom * distance / pinchStart);
+  }, { passive: false });
+  stage.addEventListener('touchend', () => { pinchStart = 0; });
+  stage.addEventListener('touchcancel', () => { pinchStart = 0; });
 
   type BookRow = Record<string, unknown>;
 
@@ -177,14 +228,24 @@
       image.src = imageUrl;
       image.alt = title;
       image.loading = 'lazy';
+      const photoButton = document.createElement('button');
+      photoButton.type = 'button';
+      photoButton.className = 'photo-trigger';
+      photoButton.setAttribute('aria-label', 'Enlarge photo of ' + title);
+      photoButton.addEventListener('click', () => openPhoto(imageUrl, title, photoButton));
+      const zoomIcon = document.createElement('span');
+      zoomIcon.className = 'photo-zoom-icon';
+      zoomIcon.setAttribute('aria-hidden', 'true');
+      zoomIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6M10 7v6"/></svg>';
+      photoButton.append(image, zoomIcon);
       image.addEventListener('error', () => {
-        image.remove();
+        photoButton.remove();
         const placeholder = document.createElement('div');
         placeholder.className = 'cover-placeholder';
         placeholder.textContent = title;
         coverWrap.prepend(placeholder);
       }, { once: true });
-      coverWrap.append(image);
+      coverWrap.append(photoButton);
     } else {
       const placeholder = document.createElement('div');
       placeholder.className = 'cover-placeholder';
@@ -453,4 +514,16 @@
   .band-shop-button { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; min-height:46px; padding:10px 18px; border-radius:12px; color:#fffdf8; background:var(--green); font-size:13px; font-weight:700; text-align:center; transition:background .2s; }
   .band-shop-button:hover { background:var(--green-deep); }
   @media (max-width:650px) { .books-hero .page-width { gap:8px; } .band-shop-button { max-width:42%; padding:10px; } }
+  .photo-viewer { position:fixed; inset:0; margin:auto; border:0; padding:12px; border-radius:14px; width:min(94vw,850px); max-width:94vw; max-height:94dvh; background:#282c29; color:#fffdf8; }
+  .photo-viewer::backdrop { background:rgba(0,0,0,.78); }
+  .viewer-toolbar { display:flex; justify-content:flex-end; gap:8px; padding-bottom:8px; }
+  .viewer-toolbar button { min-width:44px; min-height:44px; border:1px solid #929b93; border-radius:9px; background:transparent; color:white; font-size:24px; cursor:pointer; }
+  .viewer-stage { width:100%; height:min(70dvh,660px); overflow:auto; overscroll-behavior:contain; touch-action:pan-x pan-y; }
+  .viewer-image { display:block; width:100%; height:100%; object-fit:contain; }
+  .viewer-caption { text-align:center; margin:10px 0 0; font-size:13px; overflow-wrap:anywhere; }
+  :global(.photo-trigger) { display:grid; place-items:center; position:relative; width:100%; border:0; padding:0; background:transparent; cursor:zoom-in; }
+  :global(.photo-trigger:focus-visible) { outline:2px solid #355747; outline-offset:3px; }
+  :global(.photo-zoom-icon) { position:absolute; bottom:4px; right:4px; width:30px; height:30px; display:grid; place-items:center; border-radius:50%; background:#fffdf8; color:#355747; box-shadow:0 1px 5px #263d3220; pointer-events:none; }
+  :global(.photo-zoom-icon svg) { width:18px; height:18px; }
+  :global(body:has(.photo-viewer[open])) { overflow:hidden; }
 </style>
