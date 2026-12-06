@@ -28,7 +28,7 @@
         <a href="/books/">Shop books</a>
         <a class="current" href="/basket/" aria-current="page">Basket</a>
       </nav>
-      <a class="basket-link" data-basket-link href="/basket/" aria-label="Basket, 0 books">
+      <a class="basket-link" data-basket-link href="/basket/" aria-label="Basket, 0 items">
         Basket <span class="basket-count" data-basket-count>0</span>
       </a>
     </header>
@@ -36,7 +36,7 @@
     <main class="page-width basket-main">
       <span class="eyebrow"><span aria-hidden="true">✳</span> Your little book basket</span>
       <h1>Your basket</h1>
-      <p class="intro">Check your chosen stories before sending an enquiry.</p>
+      <p class="intro">Check your chosen stories and companions before sending an enquiry.</p>
 
       <div class="basket-state" id="basket-state" role="status" aria-live="polite">
         Checking availability and prices...
@@ -46,13 +46,13 @@
 
       <section class="basket-summary" id="basket-summary" aria-labelledby="summary-title" hidden>
         <div class="total-row">
-          <h2 id="summary-title"><span id="total-label">Book total</span></h2>
+          <h2 id="summary-title"><span id="total-label">Item subtotal</span></h2>
           <strong id="basket-total">£0.00</strong>
         </div>
         <div class="delivery-progress"><p id="delivery-message" aria-live="polite"></p><progress id="delivery-progress" max="2500" value="0" aria-label="Progress towards free delivery"></progress></div>
         <div class="delivery-row"><span>UK postage</span><strong id="postage-total"></strong></div>
         <div class="delivery-row grand-total"><span>Total including postage</span><strong id="grand-total"></strong></div>
-        <p>Payment and availability will be confirmed separately. An enquiry does not reserve books.</p>
+        <p>Payment and availability will be confirmed separately. An enquiry does not reserve items.</p>
         <button class="enquire-button" id="enquire-button" type="button">Enquire to Buy <span aria-hidden="true">→</span></button>
         <a class="email-fallback" id="email-fallback" hidden>Open your email app if it didn’t open automatically</a>
         <p class="enquiry-status" id="enquiry-status" role="status" aria-live="polite"></p>
@@ -82,13 +82,14 @@
 </html>
 
 <script>
-  import { getBasketIds, normalizeBookId, onBasketChange, removeBasketId } from '../lib/basket';
+  import { getBasketIds, normalizeBookId, onBasketChange, removeBasketId, getToyBasketIds, removeToyBasketId, getBasketCount } from '../lib/basket';
   import { getSupabaseClient } from '../lib/supabase';
 
   type BookRow = Record<string, unknown>;
 
   type BasketBook = {
     id: string;
+    kind?: 'toy';
     title: string;
     author: string;
     pricePence: number | undefined;
@@ -145,11 +146,11 @@
 
   function updateBasketLinks() {
     try {
-      const count = getBasketIds().length;
+      const count = getBasketCount();
       for (const link of basketLinks) {
         const badge = link.querySelector<HTMLElement>('[data-basket-count]');
         if (badge) badge.textContent = String(count);
-        link.setAttribute('aria-label', `Basket, ${count} ${count === 1 ? 'book' : 'books'}`);
+        link.setAttribute('aria-label', `Basket, ${count} ${count === 1 ? 'item' : 'items'}`);
       }
     } catch (error) {
       console.error('Unable to read the saved basket:', error);
@@ -164,13 +165,13 @@
       const image = document.createElement('img');
       image.className = 'basket-cover';
       image.src = book.imageUrl;
-      image.alt = `Cover of ${book.title}`;
+      image.alt = book.kind==='toy'?book.title:`Cover of ${book.title}`;
       image.loading = 'lazy';
       item.append(image);
     } else {
       const coverPlaceholder = document.createElement('div');
       coverPlaceholder.className = 'basket-cover-placeholder';
-      coverPlaceholder.textContent = 'A little story';
+      coverPlaceholder.textContent = book.kind==='toy'?'Soft toy':'A little story';
       coverPlaceholder.setAttribute('aria-hidden', 'true');
       item.append(coverPlaceholder);
     }
@@ -202,7 +203,7 @@
     removeButton.setAttribute('aria-label', `Remove ${book.title} from your basket`);
     removeButton.addEventListener('click', () => {
       try {
-        if (!removeBasketId(book.id)) return;
+        if (!(book.kind==='toy'?removeToyBasketId(book.id):removeBasketId(book.id))) return;
         if (enquiryStatus) enquiryStatus.textContent = '';
       } catch (error) {
         console.error('Unable to update the saved basket:', error);
@@ -241,7 +242,7 @@
     if (grandTotal) grandTotal.textContent = formatPrice(totalPence + postage);
     if (message) message.textContent = totalPence >= 2500 ? "You've unlocked FREE delivery!" : "You're only " + formatPrice(2500 - totalPence) + " away from FREE delivery!";
     if (progress) progress.value = Math.min(totalPence, 2500);
-    totalLabel.textContent = availableBooks.length === books.length ? 'Book total' : 'Available books subtotal';
+    totalLabel.textContent = availableBooks.length === books.length ? 'Item subtotal' : 'Available items subtotal';
   }
 
   async function fetchCurrentBooks(ids: string[]): Promise<BasketBook[]> {
@@ -288,6 +289,23 @@
     });
   }
 
+  async function fetchCurrentToys(ids:string[]):Promise<BasketBook[]>{
+    if(!ids.length)return [];
+    const rows=new Map<string,BookRow>();
+    for(let start=0;start<ids.length;start+=100){
+      const {data,error}=await getSupabaseClient().from('soft_toys').select('id,name,price,image_url,quantity').in('id',ids.slice(start,start+100));
+      if(error)throw error;
+      for(const row of data||[])rows.set(String(row.id),row);
+    }
+    return ids.map(id=>{
+      const row=rows.get(id);
+      return {id,kind:'toy',title:row?getString(row,'name','Soft toy'):'Soft toy no longer available',author:'Story companion',pricePence:row?getPricePence(row.price):undefined,imageUrl:row?getImageUrl(row):undefined,sold:!!row && Number(row.quantity)<=0,missing:!row};
+    });
+  }
+  async function fetchCurrentItems(bookIds:string[],toyIds:string[]):Promise<BasketBook[]>{
+    const [books,toys]=await Promise.all([bookIds.length?fetchCurrentBooks(bookIds):Promise.resolve([]),fetchCurrentToys(toyIds)]);
+    return [...books,...toys];
+  }
   async function loadBasket() {
     const thisRequest = ++requestNumber;
     if (!basketState || !basketList || !basketSummary || !emptyBasket || !retryButton || !enquireButton) return;
@@ -303,14 +321,15 @@
 
     try {
       const ids = getBasketIds();
-      if (ids.length === 0) {
+      const toyIds=getToyBasketIds();
+      if (ids.length === 0 && toyIds.length===0) {
         if (thisRequest !== requestNumber) return;
         basketState.hidden = true;
         emptyBasket.hidden = false;
         return;
       }
 
-      const books = await fetchCurrentBooks(ids);
+      const books = await fetchCurrentItems(ids,toyIds);
       if (thisRequest !== requestNumber) return;
       basketState.hidden = true;
       renderBooks(books);
@@ -328,15 +347,17 @@
     if (!enquireButton || !enquiryStatus) return;
 
     let ids: string[];
+    let toyIds:string[];
     try {
       ids = getBasketIds();
+      toyIds=getToyBasketIds();
     } catch (error) {
       console.error('Unable to read the saved basket:', error);
       enquiryStatus.textContent = 'We couldn’t read your basket. Please check your browser storage settings.';
       return;
     }
-    if (ids.length === 0) {
-      enquiryStatus.textContent = 'Your basket is empty. Add a book before enquiring.';
+    if (ids.length === 0 && toyIds.length===0) {
+      enquiryStatus.textContent = 'Your basket is empty. Add an item before enquiring.';
       await loadBasket();
       return;
     }
@@ -350,7 +371,8 @@
     try {
       const books = await fetchCurrentBooks(ids);
       const currentIds = getBasketIds();
-      if (currentIds.length !== ids.length || currentIds.some((id, index) => id !== ids[index])) {
+      const currentToyIds=getToyBasketIds();
+      if (currentIds.length !== ids.length || currentIds.some((id, index) => id !== ids[index]) || currentToyIds.length!==toyIds.length || currentToyIds.some((id,index)=>id!==toyIds[index])) {
         enquiryStatus.textContent = 'Your basket changed while we checked it. Please review it and enquire again.';
         await loadBasket();
         return;
@@ -361,7 +383,7 @@
 
       if (unavailable.length > 0) {
         const soldTitles = unavailable.map((book) => book.title).join(', ');
-        enquiryStatus.textContent = `Please remove sold or unavailable books before enquiring: ${soldTitles}.`;
+        enquiryStatus.textContent = `Please remove sold or unavailable items before enquiring: ${soldTitles}.`;
         return;
       }
       if (missingPrices.length > 0) {
@@ -370,25 +392,25 @@
       }
 
       const totalPence = books.reduce((total, book) => total + (book.pricePence ?? 0), 0);
-      const lines = books.map((book) => `- ${book.title.replace(/[\r\n]+/g, ' ')} — ${formatPrice(book.pricePence ?? 0)}`);
+      const lines = books.map((book) => `- ${book.title.replace(/[\r\n]+/g, ' ')}${book.kind==='toy'?' (soft toy)':''} — ${formatPrice(book.pricePence ?? 0)}`);
       const body = [
         'Hello Preloved Little Pages,',
         '',
-        'I would like to enquire about these books:',
+        'I would like to enquire about these items:',
         ...lines,
         '',
-        `Total for books: ${formatPrice(totalPence)}`,
+        `Item subtotal: ${formatPrice(totalPence)}`,
         `UK postage: ${postagePence(totalPence, books.length) === 0 ? "FREE" : formatPrice(postagePence(totalPence, books.length))}`,
         `Total including postage: ${formatPrice(totalPence + postagePence(totalPence, books.length))}`,
         '',
         'Please confirm current availability and payment arrangements.',
-        'I understand this enquiry does not reserve the books and availability must be confirmed.',
+        'I understand this enquiry does not reserve the items and availability must be confirmed.',
         '',
         'Thank you.',
       ].join('\n');
       // Percent-encode mailto fields because URLSearchParams converts spaces
       // to '+', which some email applications show literally.
-      const subject = encodeURIComponent('Book enquiry — Preloved Little Pages');
+      const subject = encodeURIComponent('Order enquiry — Preloved Little Pages');
       const emailBody = encodeURIComponent(body);
       const mailto = `mailto:sales@prelovedlittlepages.co.uk?subject=${subject}&body=${emailBody}`;
       if (emailFallback) {
@@ -399,7 +421,7 @@
       window.location.href = mailto;
     } catch (error) {
       console.error('Unable to verify the basket before enquiry:', error);
-      enquiryStatus.textContent = 'We couldn’t recheck the books. Please try again before sending an enquiry.';
+      enquiryStatus.textContent = 'We couldn’t recheck the items. Please try again before sending an enquiry.';
     } finally {
       enquireButton.disabled = false;
     }
