@@ -176,7 +176,7 @@
             </form>
           </section>
           <section class="panel inventory-panel" id="manage-toys-panel" role="tabpanel" aria-labelledby="manage-toys-tab" hidden>
-            <div class="inventory-heading"><h2>Your soft toys</h2><button id="toy-refresh" class="quiet-button" type="button">Refresh ↻</button></div>
+            <div class="inventory-heading"><h2>My items</h2><button id="toy-refresh" class="quiet-button" type="button">Refresh ↻</button></div>
             <div id="toy-list" class="inventory-list" aria-live="polite"></div>
           </section>
         </div>
@@ -463,6 +463,7 @@
   let toyPreviewUrl: string | undefined;
   let toyLoadRequest = 0;
   let savingToy = false;
+  let updatingToy = false;
   function showToyPhoto(url?:string) {
     if (!toyPreview) return;
     if (url) toyPreview.src = url; else toyPreview.removeAttribute('src');
@@ -487,7 +488,7 @@
   });
   toyCancel?.addEventListener('click', () => {resetToyEditor(); selectAdminTab('manage-toys-tab');});
   function editToy(toy:ToyRow) {
-    if(savingToy) return;
+    if(savingToy || updatingToy) return;
     resetToyEditor();
     editingToy = toy;
     if(toyName) toyName.value = toy.name;
@@ -500,10 +501,48 @@
     if(title) title.textContent = 'Edit soft toy';
     selectAdminTab('add-toys-tab');
   }
+  function duplicateToy(toy: ToyRow) {
+    if (savingToy || updatingToy || !toyForm || !toyName || !toyPrice || !toyQuantity) return;
+    if ((editingToy || toyName.value.trim() || toyPrice.value || toyPhoto?.files?.length) && !window.confirm('Replace the current unsaved item form with a copy of this listing?')) return;
+    resetToyEditor();
+    toyName.value = toy.name;
+    toyPrice.value = String(toy.price);
+    toyQuantity.value = '1';
+    if (toyCancel) toyCancel.hidden = false;
+    const title = document.getElementById('toy-editor-title');
+    if (title) title.textContent = 'Duplicate item';
+    setNotice(dashboardNotice, 'Listing copied. Choose a photo for the new item before saving.', 'success');
+    selectAdminTab('add-toys-tab');
+    toyName.focus();
+  }
+  async function updateToySold(toy: ToyRow) {
+    if (!supabase || savingToy || updatingToy || dashboardPanel?.hidden) return;
+    const sold = toy.quantity > 0;
+    if (sold && toy.quantity > 1 && !window.confirm('Mark all ' + toy.quantity + ' available units of this item as sold?')) return;
+    updatingToy = true;
+    try {
+      const {data,error} = await supabase.from('soft_toys').update({quantity:sold ? 0 : 1}).eq('id',toy.id).eq('quantity',toy.quantity).select('id').single();
+      if (error || !data) throw error || new Error('Item changed');
+      if (editingToy?.id === toy.id) resetToyEditor();
+      setNotice(dashboardNotice,sold ? 'Item marked as sold.' : 'Item marked as available (quantity 1).','success');
+    } catch(error) { console.error(error); setNotice(dashboardNotice,'Could not update item. Refresh and try again.','error'); }
+    finally { await loadToys(); updatingToy = false; }
+  }
+  async function deleteToy(toy: ToyRow) {
+    if (!supabase || savingToy || updatingToy || dashboardPanel?.hidden || !window.confirm('Delete “' + toy.name + '”? This cannot be undone.')) return;
+    updatingToy = true;
+    try {
+      const {data,error} = await supabase.from('soft_toys').delete().eq('id',toy.id).select('id').single();
+      if (error || !data) throw error || new Error('Item not deleted');
+      if (editingToy?.id === toy.id) resetToyEditor();
+      setNotice(dashboardNotice,'Item deleted.','success');
+    } catch(error) { console.error(error); setNotice(dashboardNotice,'Could not delete item. Please try again.','error'); }
+    finally { await loadToys(); updatingToy = false; }
+  }
   async function loadToys() {
     if(!supabase || !toyList || dashboardPanel?.hidden) return;
     const request = ++toyLoadRequest;
-    toyList.textContent = 'Loading soft toys…';
+    toyList.textContent = 'Loading items…';
     try {
       const rows:ToyRow[] = [];
       for(let offset=0;;offset+=500){
@@ -514,21 +553,34 @@
         if(!data || data.length<500) break;
       }
       toyList.replaceChildren();
-      if(!rows.length) toyList.textContent='No soft toys yet.';
+      if(!rows.length) toyList.textContent='No items yet.';
       for(const toy of rows){
-        const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #e7e4da';
-        if(toy.image_url){const image=document.createElement('img');image.src=toy.image_url;image.alt=toy.name;image.style.cssText='width:65px;height:65px;object-fit:contain';row.append(image);}
-        const details=document.createElement('div');details.style.flex='1';
-        const name=document.createElement('strong');name.textContent=toy.name;
-        details.append(name,document.createElement('br'),document.createTextNode(formatPrice(toy.price)+' · '+toy.quantity+' available'));
-        const edit=document.createElement('button');edit.type='button';edit.className='quiet-button';edit.textContent='Edit';edit.onclick=()=>editToy(toy);
-        row.append(details,edit);toyList.append(row);
+        const row = document.createElement('article');
+        row.className = 'inventory-item';
+        const cover = document.createElement(toy.image_url ? 'img' : 'span');
+        if (cover instanceof HTMLImageElement) {
+          cover.className = 'inventory-cover'; cover.src = toy.image_url!; cover.alt = ''; cover.loading = 'lazy';
+          cover.addEventListener('error', () => { const fallback = document.createElement('span'); fallback.className = 'inventory-cover-fallback'; fallback.textContent = '✿'; cover.replaceWith(fallback); }, {once:true});
+        } else { cover.className = 'inventory-cover-fallback'; cover.textContent = '✿'; }
+        const details = document.createElement('div'); details.className = 'inventory-details';
+        const name = document.createElement('h3'); name.textContent = toy.name;
+        const meta = document.createElement('p'); meta.textContent = toy.quantity + ' available';
+        const price = document.createElement('span'); price.className = 'inventory-price'; price.textContent = formatPrice(toy.price);
+        details.append(name, meta, price);
+        const sold = toy.quantity <= 0;
+        const status = document.createElement('span'); status.className = sold ? 'sold-label is-sold' : 'sold-label'; status.textContent = sold ? 'Sold' : 'Available';
+        const actions = document.createElement('div'); actions.className = 'inventory-actions';
+        const button = (label: string, action: () => void, danger = false) => {
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'small-button' + (danger ? ' danger-button' : ''); b.textContent = label; b.addEventListener('click', action); return b;
+        };
+        actions.append(button('Edit', () => editToy(toy)), button('Duplicate', () => duplicateToy(toy)), button(sold ? 'Mark available' : 'Mark sold', () => void updateToySold(toy)), button('Delete', () => void deleteToy(toy), true));
+        row.append(cover, details, status, actions); toyList.append(row);
       }
-    } catch(error) {if(request===toyLoadRequest) toyList.textContent='Could not load soft toys. Check database setup and refresh.';console.error(error);}
+    } catch(error) {if(request===toyLoadRequest) toyList.textContent='Could not load items. Check database setup and refresh.';console.error(error);}
   }
   toyForm?.addEventListener('submit', async (event:SubmitEvent)=>{
     event.preventDefault();
-    if(!supabase || !toyForm || !toyName || !toyPrice || !toyQuantity || savingToy || dashboardPanel?.hidden) return;
+    if(!supabase || !toyForm || !toyName || !toyPrice || !toyQuantity || savingToy || updatingToy || dashboardPanel?.hidden) return;
     const name=toyName.value.trim(),price=Number(toyPrice.value),quantity=Number(toyQuantity.value);
     if(!name || !Number.isFinite(price) || price<0 || !Number.isInteger(quantity) || quantity<0) return;
     const previous=editingToy;
