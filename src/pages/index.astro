@@ -51,9 +51,10 @@
             The next chapter starts here. Find gently read children's books ready
             to be loved all over again.
           </p>
-          <a class="button button-dark" href="/books/">
+          <div class="hero-actions"><a class="button button-dark" href="/books/">
             Browse the books <span aria-hidden="true">→</span>
           </a>
+          <a class="button button-dark" href="/more-than-books/">More than books <span aria-hidden="true">→</span></a></div>
           <div class="hero-note">
             <span>Good stories are even better <b>when shared.</b></span>
           </div>
@@ -444,4 +445,5 @@
     .hero-photo { height: 19svh; }
     .hero h1 { font-size: clamp(28px, 8.5vw, 36px); }
   }
+.hero-actions { display:flex; flex-wrap:wrap; gap:8px; }
 </style>
