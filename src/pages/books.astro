@@ -31,7 +31,7 @@
         <a href="/our-story/#how-it-works">How it works</a>
         <a href="/our-story/">Our story</a>
       </nav>
-      <a class="basket-link" data-basket-link href="/basket/" aria-label="Basket, 0 books">
+      <a class="basket-link" data-basket-link href="/basket/" aria-label="Basket, 0 items">
         Basket <span class="basket-count" data-basket-count>0</span>
       </a>
     </header>
@@ -85,7 +85,7 @@
 </html>
 
 <script>
-  import { addBasketId, getBasketIds, normalizeBookId, onBasketChange } from '../lib/basket';
+  import { addBasketId, getBasketIds, normalizeBookId, onBasketChange, addToyBasketId, getToyBasketIds, getBasketCount } from '../lib/basket';
   import { getSupabaseClient } from '../lib/supabase';
 
   type BookRow = Record<string, unknown>;
@@ -99,18 +99,72 @@
 
   function updateBasketLinks() {
     try {
-      const count = getBasketIds().length;
+      const count = getBasketCount();
       for (const link of basketLinks) {
         const badge = link.querySelector<HTMLElement>('[data-basket-count]');
         if (badge) badge.textContent = String(count);
-        link.setAttribute('aria-label', `Basket, ${count} ${count === 1 ? 'book' : 'books'}`);
+        link.setAttribute('aria-label', `Basket, ${count} ${count === 1 ? 'item' : 'items'}`);
       }
     } catch (error) {
       console.error('Unable to read the saved basket:', error);
     }
   }
 
+  type Toy = {id:string;name:string;price:number;image_url:string|null;quantity:number};
+  const companions = new Map<string,Toy[]>();
+  function updateToyButtons(){
+    const saved=new Set(getToyBasketIds());
+    for(const button of bookGrid?.querySelectorAll<HTMLButtonElement>('[data-toy-id]') || []){
+      button.disabled=saved.has(button.dataset.toyId || '');
+      button.textContent=button.disabled?'In Basket':'Add soft toy';
+    }
+  }
+  function createCompanions(bookId:string):HTMLElement|null{
+    const toys=companions.get(bookId);
+    if(!toys?.length)return null;
+    const section=document.createElement('section');section.className='story-companions';
+    const title=document.createElement('h4');title.textContent='Bring your story to life';
+    const intro=document.createElement('p');intro.textContent='Choose your story companions';
+    section.append(title,intro);
+    for(const toy of toys){
+      const row=document.createElement('div');row.className='companion-row';
+      const url=getImageUrl(toy);
+      if(url){const image=document.createElement('img');image.src=url;image.alt=toy.name;image.loading='lazy';row.append(image);}
+      const info=document.createElement('div');info.className='companion-info';
+      const name=document.createElement('strong');name.textContent=toy.name;
+      const price=document.createElement('span');price.textContent=formatPrice(toy.price);
+      const button=document.createElement('button');button.type='button';button.dataset.toyId=toy.id;button.textContent='Add soft toy';
+      button.setAttribute('aria-label','Add '+toy.name+' to basket');
+      button.onclick=()=>{try{
+        if(!addToyBasketId(toy.id))return;
+        if(basketFeedback){basketFeedback.textContent=toy.name+' was added to your basket.';basketFeedback.hidden=false;}
+        updateBasketLinks();updateToyButtons();
+      }catch{if(basketFeedback){basketFeedback.textContent='We couldn’t save your basket.';basketFeedback.hidden=false;}}};
+      info.append(name,price,button);row.append(info);section.append(row);
+    }
+    return section;
+  }
+  async function loadCompanions(){
+    companions.clear();
+    try{
+      const client=getSupabaseClient();
+      const toys=new Map<string,Toy>();
+      for(let offset=0;;offset+=500){
+        const {data,error}=await client.from('soft_toys').select('id,name,price,image_url,quantity').gt('quantity',0).order('id').range(offset,offset+499);
+        if(error)throw error;
+        for(const toy of data||[])toys.set(toy.id,toy);
+        if(!data||data.length<500)break;
+      }
+      for(let offset=0;;offset+=500){
+        const {data,error}=await client.from('book_soft_toys').select('book_id,toy_id').order('book_id').order('toy_id').range(offset,offset+499);
+        if(error)throw error;
+        for(const link of data||[]){const toy=toys.get(link.toy_id);if(toy){const id=String(link.book_id);companions.set(id,[...(companions.get(id)||[]),toy]);}}
+        if(!data||data.length<500)break;
+      }
+    }catch(error){companions.clear();console.error('Could not load story companions:',error);}
+  }
   function updateBasketButtons() {
+    updateToyButtons();
     let savedIds: Set<string>;
     try {
       savedIds = new Set(getBasketIds());
@@ -175,10 +229,8 @@
   function createBookCard(row: BookRow): HTMLElement {
     const title = getString(row, ['title', 'name']) ?? 'Untitled book';
     const author = getString(row, ['author', 'authors']) ?? 'Author not listed';
-    const condition = getString(row, ['condition']) ?? 'Condition not listed';
     const id = normalizeBookId(row.id);
     const isSold = row.sold === true || row.is_sold === true;
-    const normalizedCondition = condition.toLowerCase().replace(/\s+/g, '-');
 
     const card = document.createElement('article');
     card.className = 'book-card';
@@ -208,10 +260,6 @@
       coverWrap.append(placeholder);
     }
 
-    const conditionBadge = document.createElement('span');
-    conditionBadge.className = `condition ${normalizedCondition}`;
-    conditionBadge.textContent = condition;
-    coverWrap.append(conditionBadge);
 
     if (isSold) {
       const soldBadge = document.createElement('span');
@@ -243,12 +291,6 @@
 
     const bottom = document.createElement('div');
     bottom.className = 'book-bottom';
-    const conditionCopy = document.createElement('span');
-    conditionCopy.className = 'condition-copy';
-    const conditionIcon = document.createElement('span');
-    conditionIcon.setAttribute('aria-hidden', 'true');
-    conditionIcon.textContent = '✿';
-    conditionCopy.append(conditionIcon, document.createTextNode(` ${condition} condition`));
 
     const buyButton = document.createElement('button');
     buyButton.className = 'buy-button';
@@ -286,8 +328,9 @@
       }
     });
 
-    bottom.append(conditionCopy, buyButton);
+    bottom.append(buyButton);
     details.append(heading, authorElement, bottom);
+    if(id && !isSold){const companionsSection=createCompanions(id);if(companionsSection)details.append(companionsSection);}
     card.append(coverWrap, details);
     return card;
   }
@@ -306,7 +349,7 @@
     try {
       const { data, error } = await getSupabaseClient()
         .from('books')
-        .select('id,title,author,price,condition,description,image_url,sold')
+        .select('id,title,author,price,description,image_url,sold')
         .eq('sold', false)
         .order('title', { ascending: true });
 
@@ -323,6 +366,7 @@
         return;
       }
 
+      await loadCompanions();
       bookGrid.append(...rows.map(createBookCard));
       updateBasketButtons();
       bookGrid.hidden = false;
@@ -342,6 +386,15 @@
 </script>
 
 <style>
+  :global(.story-companions){margin-top:14px;padding:12px;border-radius:10px;background:#fbe9ee;color:#355747}
+  :global(.story-companions h4){font-family:var(--serif);font-size:16px;font-weight:600;margin:0 0 5px}
+  :global(.story-companions p){font-size:11px;margin:0 0 8px}
+  :global(.companion-row){display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #e6ccd3}
+  :global(.companion-row img){width:48px;height:58px;object-fit:contain;background:white;border-radius:6px}
+  :global(.companion-info){display:grid;gap:4px;flex:1;min-width:0;font-size:11px;overflow-wrap:anywhere}
+  :global(.companion-info button){border:1px solid #b7c9b6;border-radius:16px;padding:7px;background:#e7eee3;color:#355747;font:inherit;font-weight:700;cursor:pointer}
+  :global(.companion-info button:disabled){opacity:.65;cursor:default}
+
   .delivery-note { text-align: center; color: #355747; background: #fbe9ee; padding: 5px 8px; font-size: 11px; line-height: 1.4; }
   :root {
     --ink: #263d32;
@@ -418,9 +471,6 @@
   :global(.cover-placeholder) { width: 178px; max-width: 100%; aspect-ratio: 320 / 440; display: grid; place-items: center; padding: 20px; border-radius: 3px 6px 6px 3px; color: #49624f; background: linear-gradient(145deg, #dce8ce, #efdfc4 58%, #e8c9b8); box-shadow: 6px 7px 12px #263d3220; font-family: var(--serif); font-size: 19px; text-align: center; }
   :global(.book-card:hover .book-cover) { transform: rotate(-1deg); }
   :global(.book-card:hover .cover-placeholder) { transform: rotate(-1deg); }
-  :global(.condition) { position: absolute; top: 25px; left: 24px; padding: 6px 9px; border-radius: 999px; color: #42644c; background: #e0ead9; font-size: 8px; font-weight: 700; letter-spacing: .025em; }
-  :global(.condition.very-good) { color: #776044; background: #f1e5c9; }
-  :global(.condition.good) { color: #865c52; background: #f1dcd3; }
   :global(.sold-badge) { position: absolute; top: 25px; right: 24px; padding: 6px 9px; border-radius: 999px; color: #865548; background: #f1dcd3; font-size: 8px; font-weight: 700; }
   :global(.cover-sparkle) { position: absolute; right: 22px; bottom: 20px; color: #c89158; font-size: 18px; }
   :global(.book-details) { padding: 15px 15px 14px; }
@@ -428,9 +478,7 @@
   :global(.book-heading h3) { min-width: 0; margin: 0; overflow-wrap: anywhere; font-family: var(--serif); font-size: 17px; font-weight: 500; letter-spacing: -.025em; line-height: 1.2; }
   :global(.price) { flex-shrink: 0; padding-top: 2px; color: var(--green); font-size: 12px; font-weight: 700; }
   :global(.author) { margin: 5px 0 14px; color: #92958b; font-size: 10px; }
-  :global(.book-bottom) { display: flex; align-items: center; justify-content: space-between; gap: 7px; padding-top: 12px; border-top: 1px solid var(--line); }
-  :global(.condition-copy) { color: #747d72; font-size: 9px; }
-  :global(.condition-copy span) { margin-right: 4px; color: #ce8b63; }
+  :global(.book-bottom) { display: flex; align-items: center; justify-content: flex-end; gap: 7px; padding-top: 12px; border-top: 1px solid var(--line); }
   :global(.buy-button) { flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 11px; border: 0; border-radius: 3px; color: #fffdf8; background: var(--green); cursor: pointer; font-size: 9px; font-weight: 700; transition: background .2s ease; }
   :global(.buy-button:hover) { background: var(--green-deep); }
   :global(.buy-button:disabled) { color: #fffdf8; background: #8c9389; cursor: not-allowed; }
@@ -474,7 +522,6 @@
     :global(.cover-wrap) { min-height: 205px; padding: 11px; }
     :global(.book-cover) { width: 140px; }
     :global(.cover-placeholder) { width: 140px; padding: 12px; font-size: 16px; }
-    :global(.condition) { top: 17px; left: 15px; padding: 5px 7px; font-size: 7px; }
     :global(.sold-badge) { top: 17px; right: 15px; padding: 5px 7px; font-size: 7px; }
     :global(.cover-sparkle) { right: 12px; bottom: 12px; font-size: 15px; }
     :global(.book-details) { padding: 12px 10px 10px; }

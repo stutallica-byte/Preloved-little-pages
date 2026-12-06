@@ -57,3 +57,27 @@ export function onBasketChange(callback: () => void): () => void {
     window.removeEventListener('storage', listener);
   };
 }
+
+const toyKey = 'preloved-little-pages-toy-basket';
+export function getToyBasketIds(): string[] {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(toyKey) || '[]');
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set<string>(parsed.filter((id:unknown):id is string=>typeof id==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)))];
+  } catch { return []; }
+}
+export function addToyBasketId(id:string):boolean {
+  const ids=getToyBasketIds();
+  if(ids.includes(id))return false;
+  window.localStorage.setItem(toyKey,JSON.stringify([...ids,id]));
+  window.dispatchEvent(new Event(basketChangeEvent));
+  return true;
+}
+export function removeToyBasketId(id:string):boolean {
+  const ids=getToyBasketIds();
+  if(!ids.includes(id))return false;
+  window.localStorage.setItem(toyKey,JSON.stringify(ids.filter(x=>x!==id)));
+  window.dispatchEvent(new Event(basketChangeEvent));
+  return true;
+}
+export function getBasketCount():number { return getBasketIds().length+getToyBasketIds().length; }
