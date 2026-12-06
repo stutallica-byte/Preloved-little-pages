@@ -27,7 +27,8 @@ const fetchWithTimeout: typeof fetch = (input, init) => {
 export function getSupabaseClient(): SupabaseClient {
   if (client) return client;
 
-  const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+  // Accept the project URL or the Data API URL copied from Supabase.
+  const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
   const supabasePublishableKey = import.meta.env.PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!supabaseUrl || !supabasePublishableKey) {
