@@ -1,0 +1,82 @@
+---
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Bring your story to life | Preloved Little Pages concept</title>
+<style is:global>
+*{box-sizing:border-box}body{margin:0;color:#332b31;background:#fcf8f3;font:1rem/1.5 system-ui,sans-serif}main{max-width:30rem;margin:auto;padding:1.15rem}header{text-align:center;margin-bottom:1.1rem}header img{width:3.25rem;height:3.25rem;object-fit:contain;vertical-align:middle}header strong{display:block;font:700 1.65rem Georgia,serif}header p{color:#695761;font-size:.875rem;margin:.35rem 0}.card,.basket{border:1px solid #e9dadb;border-radius:1.25rem;background:white;padding:1rem;box-shadow:0 .4rem 1.8rem #5234430b}.book{display:flex;align-items:center;gap:1rem;padding-bottom:1rem}.cover{width:5.7rem;min-width:5.7rem;height:7.4rem;display:grid;place-content:center;text-align:center;padding:.45rem;color:#312847;background:#ddd3eb;border-radius:.3rem .65rem .65rem .3rem;border-left:.3rem solid #bba9cf;font:700 1.03rem Georgia,serif}.moon{font-size:1.95rem;line-height:1.2;color:#5d4977}.book h1,.companion h2,.basket h2{font-family:Georgia,serif;line-height:1.13;margin:0}.book h1{font-size:1.48rem}.book p{margin:.25rem 0}.companion{margin-top:.9rem;padding:.9rem;border-radius:.9rem;background:#faedf0}.companion h2{font-size:1.3rem}.companion p{margin:.38rem 0 .72rem}.toy{display:flex;align-items:center;gap:.65rem}.toy svg{flex:0 0 3.85rem;width:3.85rem;height:3.85rem;background:#fff8f1;border-radius:.7rem}.toy small{display:block;font-size:.82rem;color:#695761}button{border:1px solid #3b5c46;border-radius:999px;min-height:44px;padding:.52rem .9rem;background:#dcebdc;color:#203b2a;font:700 .93rem system-ui;cursor:pointer}button:focus-visible{outline:3px solid #6c3c67;outline-offset:3px}button:disabled{cursor:default;opacity:.6}.toy button{margin-left:auto;border-color:#a4667d;background:white;color:#58293e}.basket{margin-top:.9rem}.basket h2{font-size:1.15rem}.basket p{margin:.45rem 0 0}.basket ul{list-style:none;padding:0;margin:.45rem 0}.line{display:flex;justify-content:space-between;gap:1rem}.total{border-top:1px solid #ddd0d5;padding-top:.55rem}.note{font-size:.82rem;color:#695761}.basket button{margin-top:.7rem;min-height:44px;background:white}
+</style>
+</head>
+<body>
+<main>
+<header>
+<img src="/preloved-little-pages-logo.webp" alt="" width="52" height="52" />
+<strong>Preloved Little Pages</strong>
+<p>Design preview · sample items and prices only</p>
+</header>
+<article class="card" aria-labelledby="book-name">
+<div class="book">
+<div class="cover" aria-hidden="true"><span class="moon">☾</span>Goodnight,<br />Little Bunny</div>
+<div><h1 id="book-name">Goodnight, Little Bunny</h1><p>Preloved picture book</p><strong>£3.50</strong></div>
+</div>
+<button id="book" type="button">Add book only</button>
+<section class="companion" aria-labelledby="companion-heading">
+<h2 id="companion-heading">Bring your story to life</h2>
+<p>Add a little story companion to cuddle and play along with.</p>
+<div class="toy">
+<svg aria-hidden="true" viewBox="0 0 66 66" fill="none"><path d="M22 33C11 13 19 6 25 11c6 6 7 19 7 23M37 33c-1-6 0-18 5-24 6-6 14-1 6 24" fill="#e6beab" stroke="#8a5c4e" stroke-width="2"/><path d="M23 15c3 3 5 9 6 14m16-14c-3 4-4 10-5 14" stroke="#f1aeb5" stroke-width="3" stroke-linecap="round"/><ellipse cx="34" cy="44" rx="21" ry="16" fill="#e6beab" stroke="#8a5c4e" stroke-width="2"/><circle cx="27" cy="42" r="1.6" fill="#483039"/><circle cx="42" cy="42" r="1.6" fill="#483039"/><path d="m32 46 3 2 3-2m-3 2v3" stroke="#824a61" stroke-width="2" stroke-linecap="round"/></svg>
+<div><strong>Little Bunny</strong><small>Soft toy · £4.50</small></div>
+<button id="toy" type="button">Add book + toy</button>
+</div>
+</section>
+</article>
+<section class="basket" aria-labelledby="basket-heading">
+<h2 id="basket-heading">Preview basket</h2>
+<div id="summary" aria-live="polite"><p>No items added yet.</p></div>
+<button type="button" id="remove-toy" hidden>Remove toy</button>
+<p class="note">Demo only. This won’t change your real basket or place an order.</p>
+</section>
+</main>
+<script is:inline>
+(() => {
+let book = false, toy = false;
+const addBook = document.getElementById('book');
+const addToy = document.getElementById('toy');
+const removeToy = document.getElementById('remove-toy');
+const summary = document.getElementById('summary');
+const money = new Intl.NumberFormat('en-GB', {style:'currency',currency:'GBP'});
+const draw = () => {
+const list = document.createElement('ul');
+const row = (name, pence) => {
+const item = document.createElement('li');
+item.className = 'line';
+const label = document.createElement('span');
+const amount = document.createElement('span');
+label.textContent = name;
+amount.textContent = money.format(pence / 100);
+item.append(label, amount);
+list.append(item);
+};
+row('Goodnight, Little Bunny', 350);
+if (toy) row('Little Bunny soft toy', 450);
+const total = document.createElement('p');
+total.className = 'total';
+total.textContent = 'Subtotal: ' + money.format((350 + (toy ? 450 : 0)) / 100);
+summary.replaceChildren(list, total);
+addBook.disabled = book;
+addBook.textContent = 'Book added';
+addToy.disabled = toy;
+addToy.textContent = toy ? 'Toy added' : 'Add toy';
+removeToy.hidden = !toy;
+};
+addBook.addEventListener('click', () => { book = true; draw(); });
+addToy.addEventListener('click', () => { book = true; toy = true; draw(); });
+removeToy.addEventListener('click', () => { toy = false; draw(); addToy.focus(); });
+})();
+</script>
+</body>
+</html>
