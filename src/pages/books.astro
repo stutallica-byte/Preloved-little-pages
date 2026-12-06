@@ -38,8 +38,9 @@
     <main>
       <section class="books-hero">
         <div class="page-width">
-          <h1>Find their next <em>favourite story.</em></h1>
-          <p>Quality preloved books, ready for little hands and big imaginations.</p>
+          <div class="band-copy"><h1>Find their next <em>favourite story.</em></h1>
+          <p>Quality preloved books, ready for little hands and big imaginations.</p></div>
+          <a class="band-shop-button" href="/more-than-books/">More than books</a>
         </div>
       </section>
 
@@ -451,4 +452,9 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
   }
+  .books-hero .page-width { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  .band-copy { min-width:0; }
+  .band-shop-button { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; min-height:46px; padding:10px 18px; border-radius:12px; color:#fffdf8; background:var(--green); font-size:13px; font-weight:700; text-align:center; transition:background .2s; }
+  .band-shop-button:hover { background:var(--green-deep); }
+  @media (max-width:650px) { .books-hero .page-width { gap:8px; } .band-shop-button { max-width:42%; padding:10px; } }
 </style>
