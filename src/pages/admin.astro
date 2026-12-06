@@ -217,6 +217,8 @@
   const clearCover = document.querySelector<HTMLButtonElement>("#clear-cover");
   const optionalDetails = document.querySelector<HTMLDetailsElement>("#optional-details");
   let previewUrl: string | undefined;
+  let retainedBookPhoto: string | undefined;
+  let duplicateBookSource: string | undefined;
   function showSelectedCover() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = undefined;
@@ -226,8 +228,8 @@
       coverPreview.src = previewUrl;
       coverPreview.hidden = false;
     } else if (coverPreview) {
-      coverPreview.removeAttribute("src");
-      coverPreview.hidden = true;
+      if (retainedBookPhoto) { coverPreview.src = retainedBookPhoto; coverPreview.hidden = false; }
+      else { coverPreview.removeAttribute("src"); coverPreview.hidden = true; }
     }
     if (clearCover) clearCover.hidden = !file;
   }
@@ -275,17 +277,46 @@
     }
   }
 
-  function getBucketPath(value: string | undefined): string | undefined {
+  function getBucketPath(value: string | undefined, bucket = 'books-images'): string | undefined {
     if (!value) return undefined;
 
     try {
       const pathname = new URL(value).pathname;
-      const marker = '/storage/v1/object/public/books-images/';
+      const marker = '/storage/v1/object/public/' + bucket + '/';
       const markerIndex = pathname.indexOf(marker);
       return markerIndex < 0 ? undefined : decodeURIComponent(pathname.slice(markerIndex + marker.length));
     } catch {
       return undefined;
     }
+  }
+
+  // Check both catalogues, including sold listings, before deleting a stored image.
+  async function cleanupUnusedPhoto(value: string | undefined | null, bucket: 'books-images' | 'soft-toys-images'): Promise<boolean> {
+    if (!supabase || !value) return true;
+    const path = getBucketPath(value, bucket);
+    if (!path) return true; // External images are not ours to delete.
+    try {
+      const publicUrl = supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+      if (new URL(value).origin !== new URL(publicUrl).origin) return true;
+      for (const table of ['books', 'soft_toys']) {
+        // Read every referenced image, not just currently available stock.
+        for (let offset = 0; ; offset += 500) {
+          const {data,error} = await supabase.from(table).select('id,image_url').not('image_url','is',null).order('id').range(offset,offset+499);
+          if (error || !data) throw error || new Error('Cannot verify photo references');
+          if (data.some(row => { try { return new URL(row.image_url).origin === new URL(publicUrl).origin && getBucketPath(row.image_url,bucket) === path; } catch { return false; } })) return true;
+          if (data.length < 500) break;
+        }
+      }
+      const {error} = await supabase.storage.from(bucket).remove([path]);
+      if (error) throw error;
+      return true;
+    } catch (error) { console.error('Unused photo cleanup failed:',error); return false; }
+  }
+
+  async function verifyDuplicatePhoto(table: 'books' | 'soft_toys', id: string, url: string) {
+    if (!supabase) throw new Error('Database unavailable');
+    const {data,error} = await supabase.from(table).select('image_url').eq('id',id).single();
+    if (error || data?.image_url !== url) throw new Error('The original photo changed. Reopen Duplicate or choose a new photo.');
   }
 
   function setNotice(element: HTMLParagraphElement | null, message: string, kind: 'info' | 'success' | 'error' = 'info') {
@@ -460,6 +491,7 @@
   const toyAnother = document.querySelector<HTMLButtonElement>('#toy-another');
   document.querySelectorAll<HTMLButtonElement>('[data-toy-price]').forEach(button=>button.addEventListener('click',()=>{if(!toyPrice)return;toyPrice.value=button.dataset.toyPrice==='other'?'':button.dataset.toyPrice||'';toyPrice.focus();}));
   let editingToy: ToyRow | null = null;
+  let duplicateToySource: ToyRow | null = null;
   let toyPreviewUrl: string | undefined;
   let toyLoadRequest = 0;
   let savingToy = false;
@@ -471,6 +503,7 @@
   }
   function resetToyEditor() {
     editingToy = null;
+    duplicateToySource = null;
     toyForm?.reset();
     if (toyPreviewUrl) URL.revokeObjectURL(toyPreviewUrl);
     toyPreviewUrl = undefined;
@@ -484,7 +517,7 @@
     if(toyPreviewUrl) URL.revokeObjectURL(toyPreviewUrl);
     const file = toyPhoto.files?.[0];
     toyPreviewUrl = file ? URL.createObjectURL(file) : undefined;
-    showToyPhoto(toyPreviewUrl || editingToy?.image_url || undefined);
+    showToyPhoto(toyPreviewUrl || editingToy?.image_url || duplicateToySource?.image_url || undefined);
   });
   toyCancel?.addEventListener('click', () => {resetToyEditor(); selectAdminTab('manage-toys-tab');});
   function editToy(toy:ToyRow) {
@@ -508,10 +541,12 @@
     toyName.value = toy.name;
     toyPrice.value = String(toy.price);
     toyQuantity.value = '1';
+    duplicateToySource = toy;
+    showToyPhoto(toy.image_url || undefined);
     if (toyCancel) toyCancel.hidden = false;
     const title = document.getElementById('toy-editor-title');
     if (title) title.textContent = 'Duplicate item';
-    setNotice(dashboardNotice, 'Listing copied. Choose a photo for the new item before saving.', 'success');
+    setNotice(dashboardNotice, 'Listing copied. Keep the existing photo or choose a new one.', 'success');
     selectAdminTab('add-toys-tab');
     toyName.focus();
   }
@@ -535,7 +570,8 @@
       const {data,error} = await supabase.from('soft_toys').delete().eq('id',toy.id).select('id').single();
       if (error || !data) throw error || new Error('Item not deleted');
       if (editingToy?.id === toy.id) resetToyEditor();
-      setNotice(dashboardNotice,'Item deleted.','success');
+      const cleaned = await cleanupUnusedPhoto(toy.image_url,'soft-toys-images');
+      setNotice(dashboardNotice,cleaned ? 'Item deleted.' : 'Item deleted, but photo cleanup failed. Check storage permissions.',cleaned ? 'success' : 'error');
     } catch(error) { console.error(error); setNotice(dashboardNotice,'Could not delete item. Please try again.','error'); }
     finally { await loadToys(); updatingToy = false; }
   }
@@ -586,14 +622,15 @@
     const previous=editingToy;
     const another=event.submitter===toyAnother && !previous;
     const original=toyPhoto?.files?.[0];
-    if(!original && !previous?.image_url){setNotice(dashboardNotice,'Choose a soft toy photo first.','error');return;}
+    if(!original && !previous?.image_url && !duplicateToySource?.image_url){setNotice(dashboardNotice,'Choose a soft toy photo first.','error');return;}
     savingToy=true;
     const controls=Array.from(toyForm.querySelectorAll<HTMLInputElement|HTMLButtonElement>('input,button'));
     controls.forEach(c=>c.disabled=true);
     let uploaded:string|undefined;
     let committed=false;
     try{
-      let image_url=previous?.image_url || '';
+      let image_url=previous?.image_url || duplicateToySource?.image_url || '';
+      if (!original && !previous && duplicateToySource?.image_url) await verifyDuplicatePhoto('soft_toys',duplicateToySource.id,duplicateToySource.image_url);
       if(original){
         const file=await optimiseCover(original,true);
         const path=crypto.randomUUID()+'.jpg';
@@ -606,8 +643,9 @@
       const result=previous?await supabase.from('soft_toys').update(values).eq('id',previous.id).select('id').single():await supabase.from('soft_toys').insert(values).select('id').single();
       if(result.error) throw result.error;
       committed=true;
+      const cleaned = !previous?.image_url || previous.image_url === image_url || await cleanupUnusedPhoto(previous.image_url,'soft-toys-images');
       resetToyEditor();
-      setNotice(dashboardNotice,'Soft toy saved.','success');
+      setNotice(dashboardNotice,cleaned ? 'Item saved.' : 'Item saved, but old photo cleanup failed.',cleaned ? 'success' : 'error');
       if(!another) selectAdminTab('manage-toys-tab');else {toyName.focus();}
     }catch(error){
       if(uploaded&&!committed) await supabase.storage.from('soft-toys-images').remove([uploaded]);
@@ -888,6 +926,8 @@
     if (!bookId || !bookTitle || !bookAuthor || !bookDescription || !bookPrice || !currentCover || !bookSold || !saveButton || !cancelEditButton) return;
 
     if (bookForm) delete bookForm.dataset.duplicateDraft;
+    duplicateBookSource = undefined;
+    retainedBookPhoto = getImageUrl(book);
     if (bookCover) bookCover.value = '';
     showSelectedCover();
     resetIsbn();
@@ -925,9 +965,12 @@
     bookSold.checked = false;
     syncQuickOptions();
     bookForm.dataset.duplicateDraft = 'true';
-    currentCover.textContent = 'New listing draft. Choose your own photo for this copy before saving.';
+    retainedBookPhoto = getImageUrl(book);
+    duplicateBookSource = String(book.id);
+    showSelectedCover();
+    currentCover.textContent = retainedBookPhoto ? 'Existing photo copied. Choose a new one only if needed.' : 'No photo saved. Choose a photo for this listing.';
     currentCover.hidden = false;
-    setNotice(dashboardNotice, 'Listing copied. Check the price and add a new cover photo.', 'success');
+    setNotice(dashboardNotice, 'Listing copied. Keep the existing photo or choose a new one.', 'success');
     selectAdminTab('add-books-tab');
     bookTitle.focus();
   }
@@ -957,6 +1000,8 @@
   function resetBookForm() {
     if (!bookForm || !bookId || !saveButton || !cancelEditButton || !currentCover) return;
     bookForm.reset();
+    retainedBookPhoto = undefined;
+    duplicateBookSource = undefined;
     delete bookForm.dataset.duplicateDraft;
     resetIsbn();
     syncQuickOptions();
@@ -996,18 +1041,8 @@
       return;
     }
 
-    const imagePath = getBucketPath(getImageUrl(book));
-    if (imagePath) {
-      const { error: imageError } = await supabase.storage.from('books-images').remove([imagePath]);
-      if (imageError) {
-        console.error('Book was deleted, but its cover image could not be removed:', imageError);
-        setNotice(dashboardNotice, 'Book deleted. Its old cover could not be removed from storage.', 'error');
-      } else {
-        setNotice(dashboardNotice, 'Book deleted.', 'success');
-      }
-    } else {
-      setNotice(dashboardNotice, 'Book deleted.', 'success');
-    }
+    const cleaned = await cleanupUnusedPhoto(getImageUrl(book),'books-images');
+    setNotice(dashboardNotice,cleaned ? 'Book deleted.' : 'Book deleted, but photo cleanup failed.',cleaned ? 'success' : 'error');
 
     await loadBooks();
   }
@@ -1069,7 +1104,8 @@
     }
     const previousCover = existing ? getImageUrl(existing) ?? '' : '';
     let uploadedPath: string | undefined;
-    let coverUrl = previousCover;
+    let coverUrl = editingId ? previousCover : retainedBookPhoto || '';
+    let recordSaved = false;
 
     savingBook = true;
     stopIsbnCamera();
@@ -1098,6 +1134,7 @@
         coverUrl = supabase.storage.from('books-images').getPublicUrl(data.path).data.publicUrl;
       }
 
+      if (!file && !editingId && duplicateBookSource && coverUrl) await verifyDuplicatePhoto('books',duplicateBookSource,coverUrl);
       const record = {
         title: bookTitle.value.trim(),
         author: bookAuthor.value.trim(),
@@ -1112,19 +1149,16 @@
         : await supabase.from('books').insert({ ...record, sold: false });
       if (result.error) throw result.error;
 
-      const previousImagePath = getBucketPath(previousCover);
-      if (file && previousImagePath && previousImagePath !== uploadedPath) {
-        const { error } = await supabase.storage.from('books-images').remove([previousImagePath]);
-        if (error) console.error('Book was saved, but its previous cover could not be removed:', error);
-      }
+      recordSaved = true;
+      const cleaned = !file || !previousCover || previousCover === coverUrl || await cleanupUnusedPhoto(previousCover,'books-images');
 
       resetBookForm();
-      setNotice(dashboardNotice, editingId ? 'Book updated.' : addAnother ? 'Book added. Ready for the next one!' : 'Book added.', 'success');
+      setNotice(dashboardNotice, !cleaned ? 'Book saved, but old photo cleanup failed.' : editingId ? 'Book updated.' : addAnother ? 'Book added. Ready for the next one!' : 'Book added.', cleaned ? 'success' : 'error');
       if (!addAnother) selectAdminTab('manage-books-tab');
       await loadBooks();
     } catch (error) {
       console.error('Unable to save book:', error);
-      if (uploadedPath) {
+      if (uploadedPath && !recordSaved) {
         const { error: cleanupError } = await supabase.storage.from('books-images').remove([uploadedPath]);
         if (cleanupError) console.error('The uploaded image could not be cleaned up:', cleanupError);
       }
