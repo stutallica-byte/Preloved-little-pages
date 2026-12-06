@@ -41,23 +41,13 @@
     <main>
       <section class="books-hero">
         <div class="page-width">
-          <span class="eyebrow"><span aria-hidden="true">✳</span> A shelf full of second chances</span>
-          <h1>Find their next<br /><em>favourite story.</em></h1>
+          <span class="eyebrow"><span aria-hidden="true">✿</span> A shelf full of second chances</span>
+          <h1>Find their next <em>favourite story.</em></h1>
           <p>Quality preloved books, ready for little hands and big imaginations.</p>
-          <a class="hero-link" href="#book-shelf">Explore the books <span aria-hidden="true">↓</span></a>
-          <span class="hero-doodle doodle-flower" aria-hidden="true">✿</span>
-          <span class="hero-doodle doodle-star" aria-hidden="true">✳</span>
         </div>
       </section>
 
-      <section class="catalog page-width" id="book-shelf" aria-labelledby="catalog-title">
-        <div class="catalog-heading">
-          <div>
-            <span class="eyebrow">Picked and checked with care</span>
-            <h2 id="catalog-title">The little bookshop</h2>
-          </div>
-          <p><span id="book-count">Loading</span> lovely finds <span aria-hidden="true">✦</span></p>
-        </div>
+      <section class="catalog page-width" id="book-shelf" aria-label="Book catalogue">
         <p class="basket-feedback" id="basket-feedback" role="status" aria-live="polite" hidden></p>
 
         <div class="catalog-state" id="catalog-state" role="status" aria-live="polite">
@@ -93,7 +83,6 @@
 
   const bookGrid = document.querySelector<HTMLDivElement>('#book-grid');
   const catalogState = document.querySelector<HTMLDivElement>('#catalog-state');
-  const bookCount = document.querySelector<HTMLSpanElement>('#book-count');
   const retryButton = document.querySelector<HTMLButtonElement>('#retry-books');
   const basketFeedback = document.querySelector<HTMLParagraphElement>('#basket-feedback');
   const basketLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-basket-link]')];
@@ -215,12 +204,6 @@
       coverWrap.append(soldBadge);
     }
 
-    const sparkle = document.createElement('span');
-    sparkle.className = 'cover-sparkle';
-    sparkle.setAttribute('aria-hidden', 'true');
-    sparkle.textContent = '✳';
-    coverWrap.append(sparkle);
-
     const details = document.createElement('div');
     details.className = 'book-details';
     const heading = document.createElement('div');
@@ -282,7 +265,7 @@
   }
 
   async function loadBooks() {
-    if (!bookGrid || !catalogState || !bookCount || !retryButton) return;
+    if (!bookGrid || !catalogState || !retryButton) return;
 
     bookGrid.replaceChildren();
     bookGrid.hidden = true;
@@ -290,7 +273,6 @@
     catalogState.hidden = false;
     catalogState.textContent = 'Finding lovely books for you...';
     retryButton.hidden = true;
-    bookCount.textContent = 'Loading';
 
     try {
       const { data, error } = await getSupabaseClient()
@@ -305,7 +287,6 @@
       const rows = data.filter(
         (row): row is BookRow => typeof row === 'object' && row !== null && !Array.isArray(row) && row.sold === false,
       );
-      bookCount.textContent = String(rows.length);
 
       if (rows.length === 0) {
         catalogState.textContent = 'No books available just yet. Please check back soon.';
@@ -318,7 +299,6 @@
       catalogState.hidden = true;
     } catch (error) {
       console.error('Unable to load books from Supabase:', error);
-      bookCount.textContent = 'Unavailable';
       catalogState.textContent = 'We couldn’t load the books right now. Please try again.';
       retryButton.hidden = false;
     } finally {
@@ -371,7 +351,7 @@
   .header-cta span { margin-left: 8px; color: var(--orange); }
   .header-cta:hover { color: white; background: var(--green); }
 
-  .books-hero { position: relative; overflow: hidden; padding: 28px 0 24px; background: #e9eee5; }
+  .books-hero { position: relative; overflow: hidden; padding: 14px 0 10px; background: #e9eee5; }
   .books-hero .page-width { position: relative; }
   .eyebrow { color: #758174; font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
   .eyebrow > span { margin-right: 7px; color: var(--orange); font-size: 14px; vertical-align: -1px; }
@@ -395,7 +375,7 @@
   .retry-button { display: block; margin: -20px auto 28px; padding: 9px 15px; border: 1px solid #cfd7cb; border-radius: 3px; color: var(--green); background: transparent; cursor: pointer; font-size: 10px; font-weight: 700; }
   .retry-button[hidden] { display: none; }
   .retry-button:hover { color: #fffdf8; background: var(--green); }
-  .basket-link { flex-shrink: 0; display: inline-flex; align-items: center; gap: 7px; padding: 10px 12px; border: 1px solid #d6a09e; border-radius: 999px; color: #523e3d; font-size: 11px; font-weight: 700; transition: background .2s, color .2s; }
+  .basket-link { flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; padding: 11px 15px; border: 2px solid #bd8583; border-radius: 999px; color: #523e3d; font-size: 12px; font-weight: 700; transition: background .2s, color .2s; }
   .basket-link:hover { color: #fffdf8; background: var(--green); }
   .basket-count { min-width: 17px; height: 17px; display: inline-grid; place-items: center; border-radius: 50%; color: #fffdf8; background: var(--green); font-size: 9px; line-height: 1; }
   .book-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 20px; }
@@ -443,10 +423,10 @@
     .brand-name { font-size: 14px; }
     .brand-name b { font-size: 12px; }
     .main-nav { display: none; }
-    .basket-link { gap: 4px; padding: 8px; font-size: 9px; }
+    .basket-link { gap: 5px; padding: 9px 11px; font-size: 10px; }
     .header-cta { padding: 8px 9px; font-size: 9px; }
     .header-cta span { margin-left: 4px; }
-    .books-hero { padding: 18px 0 16px; }
+    .books-hero { padding: 9px 0 7px; }
     .books-hero h1 { font-size: clamp(28px, 8vw, 36px); }
     .books-hero p { max-width: 275px; font-size: 12px; }
     .doodle-flower { top: 8px; right: 2%; font-size: 24px; }
