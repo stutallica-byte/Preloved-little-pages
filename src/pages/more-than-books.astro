@@ -43,21 +43,13 @@
         <div class="page-width">
           <span class="eyebrow"><span aria-hidden="true">✳</span> A little more to love</span>
           <h1>More than <em>books.</em></h1>
-          <p>Lovely preloved soft toys, ready to be loved again.</p>
-          <a class="hero-link" href="#book-shelf">Explore the soft toys <span aria-hidden="true">↓</span></a>
+          <p>Adding a little magic to storytime</p>
           <span class="hero-doodle doodle-flower" aria-hidden="true">✿</span>
           <span class="hero-doodle doodle-star" aria-hidden="true">✳</span>
         </div>
       </section>
 
-      <section class="catalog page-width" id="book-shelf" aria-labelledby="catalog-title">
-        <div class="catalog-heading">
-          <div>
-            <span class="eyebrow">Picked and checked with care</span>
-            <h2 id="catalog-title">Soft toys</h2>
-          </div>
-          <p><span id="book-count">Loading</span> lovely finds <span aria-hidden="true">✦</span></p>
-        </div>
+      <section class="catalog page-width" id="book-shelf" aria-label="Soft toy catalogue">
         <p class="basket-feedback" id="basket-feedback" role="status" aria-live="polite" hidden></p>
 
         <div class="catalog-state" id="catalog-state" role="status" aria-live="polite">
@@ -93,7 +85,6 @@
 
   const bookGrid = document.querySelector<HTMLDivElement>('#book-grid');
   const catalogState = document.querySelector<HTMLDivElement>('#catalog-state');
-  const bookCount = document.querySelector<HTMLSpanElement>('#book-count');
   const retryButton = document.querySelector<HTMLButtonElement>('#retry-books');
   const basketFeedback = document.querySelector<HTMLParagraphElement>('#basket-feedback');
   const basketLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-basket-link]')];
@@ -278,7 +269,7 @@
   }
 
   async function loadBooks() {
-    if (!bookGrid || !catalogState || !bookCount || !retryButton) return;
+    if (!bookGrid || !catalogState || !retryButton) return;
 
     bookGrid.replaceChildren();
     bookGrid.hidden = true;
@@ -286,7 +277,6 @@
     catalogState.hidden = false;
     catalogState.textContent = 'Finding lovely soft toys for you...';
     retryButton.hidden = true;
-    bookCount.textContent = 'Loading';
 
     try {
       const { data, error } = await getSupabaseClient()
@@ -301,7 +291,6 @@
       const rows = data.filter(
         (row): row is BookRow => typeof row === 'object' && row !== null && !Array.isArray(row) && Number(row.quantity) > 0,
       );
-      bookCount.textContent = String(rows.length);
 
       if (rows.length === 0) {
         catalogState.textContent = 'No soft toys available just yet. Please check back soon.';
@@ -314,7 +303,6 @@
       catalogState.hidden = true;
     } catch (error) {
       console.error('Unable to load books from Supabase:', error);
-      bookCount.textContent = 'Unavailable';
       catalogState.textContent = 'We couldn’t load the soft toys right now. Please try again.';
       retryButton.hidden = false;
     } finally {
