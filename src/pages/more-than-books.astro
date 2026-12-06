@@ -1,0 +1,529 @@
+---
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f8f6ef" />
+    <meta
+      name="description"
+      content="Shop preloved soft toys at Preloved Little Pages."
+    />
+    <link rel="icon" type="image/webp" href="/preloved-little-pages-logo.webp" />
+    <title>More than books — Preloved Little Pages</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Preloved Little Pages home">
+        <span class="brand-mark" aria-hidden="true"><img src="/preloved-little-pages-logo.webp" alt="" width="56" height="56" decoding="async" /></span>
+        <span class="brand-name">Preloved <b>Little Pages</b></span>
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="/our-story/">Our story</a>
+      </nav>
+      <a class="basket-link" data-basket-link href="/basket/" aria-label="Basket, 0 items">
+        Basket <span class="basket-count" data-basket-count>0</span>
+      </a>
+    </header>
+    <div class="delivery-note">£3.99 UK delivery · <strong>FREE on orders £25+</strong></div>
+
+    <main>
+      <section class="books-hero">
+        <div class="page-width">
+          <div class="band-copy"><h1>More than <em>books.</em></h1>
+          <p>Adding a little magic to storytime</p></div>
+          <a class="band-shop-button" href="/books/">Book shop</a>
+        </div>
+      </section>
+
+      <section class="catalog page-width" id="book-shelf" aria-label="Soft toy catalogue">
+        <p class="basket-feedback" id="basket-feedback" role="status" aria-live="polite" hidden></p>
+
+        <div class="catalog-state" id="catalog-state" role="status" aria-live="polite">
+          Finding lovely soft toys for you...
+        </div>
+        <button class="retry-button" id="retry-books" type="button" hidden>Try again</button>
+        <div class="book-grid" id="book-grid" aria-busy="true" hidden></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="page-width footer-inner">
+        <a class="brand footer-brand" href="/">
+          <span class="brand-mark" aria-hidden="true"><img src="/preloved-little-pages-logo.webp" alt="" width="56" height="56" decoding="async" /></span>
+          <span class="brand-name">Preloved <b>Little Pages</b></span>
+        </a>
+        <span class="footer-handle">@preloved little pages</span>
+        <a class="back-home" href="/">Back to homepage <span aria-hidden="true">↑</span></a>
+      </div>
+      <div class="page-width footer-bottom">
+        <span>© 2026 Preloved Little Pages</span>
+        <span>Small pages. Big-hearted stories.</span>
+      </div>
+    </footer>
+    <dialog class="photo-viewer" aria-label="Enlarged product photo">
+      <div class="viewer-toolbar">
+        <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+        <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+        <button type="button" data-close aria-label="Close photo" autofocus>×</button>
+      </div>
+      <div class="viewer-stage"><img class="viewer-image" alt="" /></div>
+      <p class="viewer-caption"></p>
+    </dialog>
+  </body>
+</html>
+
+<script>
+  import { addToyBasketId, getToyBasketIds, normalizeBookId, onBasketChange, getBasketCount } from '../lib/basket';
+  import { getSupabaseClient } from '../lib/supabase';
+
+  const viewer = document.querySelector<HTMLDialogElement>('.photo-viewer')!;
+  const viewerImage = viewer.querySelector<HTMLImageElement>('.viewer-image')!;
+  const stage = viewer.querySelector<HTMLDivElement>('.viewer-stage')!;
+  const caption = viewer.querySelector<HTMLParagraphElement>('.viewer-caption')!;
+  let zoom = 1;
+  let trigger: HTMLButtonElement | null = null;
+  let pinchStart = 0;
+  let pinchZoom = 1;
+  function setZoom(value: number) {
+    zoom = Math.max(1, Math.min(4, value));
+    viewerImage.style.width = (zoom * 100) + '%';
+    viewerImage.style.height = (zoom * 100) + '%';
+  }
+  function openPhoto(url: string, title: string, button: HTMLButtonElement) {
+    trigger = button;
+    viewerImage.src = url;
+    viewerImage.alt = title;
+    caption.textContent = title;
+    setZoom(1);
+    viewer.showModal();
+    stage.scrollTo(0, 0);
+  }
+  viewer.querySelector('[data-close]')?.addEventListener('click', () => viewer.close());
+  viewer.querySelector('[data-zoom="in"]')?.addEventListener('click', () => setZoom(zoom + .5));
+  viewer.querySelector('[data-zoom="out"]')?.addEventListener('click', () => setZoom(zoom - .5));
+  viewer.addEventListener('click', event => { if (event.target === viewer) viewer.close(); });
+  viewer.addEventListener('close', () => { viewerImage.removeAttribute('src'); trigger?.focus(); trigger = null; });
+  stage.addEventListener('touchstart', event => {
+    if (event.touches.length === 2) {
+      pinchStart = Math.hypot(event.touches[0].clientX - event.touches[1].clientX, event.touches[0].clientY - event.touches[1].clientY);
+      pinchZoom = zoom;
+    }
+  }, { passive: true });
+  stage.addEventListener('touchmove', event => {
+    if (event.touches.length !== 2 || !pinchStart) return;
+    event.preventDefault();
+    const distance = Math.hypot(event.touches[0].clientX - event.touches[1].clientX, event.touches[0].clientY - event.touches[1].clientY);
+    setZoom(pinchZoom * distance / pinchStart);
+  }, { passive: false });
+  stage.addEventListener('touchend', () => { pinchStart = 0; });
+  stage.addEventListener('touchcancel', () => { pinchStart = 0; });
+
+  type BookRow = Record<string, unknown>;
+
+  const bookGrid = document.querySelector<HTMLDivElement>('#book-grid');
+  const catalogState = document.querySelector<HTMLDivElement>('#catalog-state');
+  const retryButton = document.querySelector<HTMLButtonElement>('#retry-books');
+  const basketFeedback = document.querySelector<HTMLParagraphElement>('#basket-feedback');
+  const basketLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-basket-link]')];
+
+  function updateBasketLinks() {
+    try {
+      const count = getBasketCount();
+      for (const link of basketLinks) {
+        const badge = link.querySelector<HTMLElement>('[data-basket-count]');
+        if (badge) badge.textContent = String(count);
+        link.setAttribute('aria-label', `Basket, ${count} ${count === 1 ? 'item' : 'items'}`);
+      }
+    } catch (error) {
+      console.error('Unable to read the saved basket:', error);
+    }
+  }
+
+  function updateBasketButtons() {
+    let savedIds: Set<string>;
+    try {
+      savedIds = new Set(getToyBasketIds());
+    } catch (error) {
+      console.error('Unable to read the saved basket:', error);
+      savedIds = new Set();
+    }
+
+    for (const button of bookGrid?.querySelectorAll<HTMLButtonElement>('[data-book-id]') ?? []) {
+      const id = button.dataset.bookId;
+      const isSold = button.dataset.sold === 'true';
+      const isInBasket = Boolean(id && savedIds.has(id));
+      const label = isSold ? 'Sold' : !id ? 'Unavailable' : isInBasket ? 'In Basket' : 'Add to Basket';
+      button.disabled = isSold || !id || isInBasket;
+      button.setAttribute('aria-label', isSold ? 'This soft toy is unavailable' : `${label}: ${button.dataset.title ?? 'book'}`);
+      if (button.firstChild?.nodeType === Node.TEXT_NODE) {
+        button.firstChild.textContent = `${label} `;
+      }
+    }
+  }
+
+  updateBasketLinks();
+  onBasketChange(() => {
+    updateBasketLinks();
+    updateBasketButtons();
+  });
+
+  function getString(row: BookRow, keys: string[]): string | undefined {
+    for (const key of keys) {
+      const value = row[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+
+    return undefined;
+  }
+
+  function formatPrice(value: unknown): string {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return `£${value.toFixed(2)}`;
+    }
+
+    if (typeof value === 'string' && value.trim()) {
+      const price = value.trim();
+      return /^\d+(?:\.\d{1,2})?$/.test(price) ? `£${Number(price).toFixed(2)}` : price;
+    }
+
+    return 'Price unavailable';
+  }
+
+  function getImageUrl(row: BookRow): string | undefined {
+    const value = getString(row, ['image_url', 'cover_image_url']);
+    if (!value) return undefined;
+
+    try {
+      const url = new URL(value, window.location.origin);
+      return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function createBookCard(row: BookRow): HTMLElement {
+    const title = getString(row, ['title', 'name']) ?? 'Soft toy';
+    const id = normalizeBookId(row.id);
+    const isSold = row.sold === true || row.is_sold === true;
+
+    const card = document.createElement('article');
+    card.className = 'book-card';
+
+    const coverWrap = document.createElement('div');
+    coverWrap.className = 'cover-wrap';
+    const imageUrl = getImageUrl(row);
+
+    if (imageUrl) {
+      const image = document.createElement('img');
+      image.className = 'book-cover';
+      image.src = imageUrl;
+      image.alt = title;
+      image.loading = 'lazy';
+      const photoButton = document.createElement('button');
+      photoButton.type = 'button';
+      photoButton.className = 'photo-trigger';
+      photoButton.setAttribute('aria-label', 'Enlarge photo of ' + title);
+      photoButton.addEventListener('click', () => openPhoto(imageUrl, title, photoButton));
+      const zoomIcon = document.createElement('span');
+      zoomIcon.className = 'photo-zoom-icon';
+      zoomIcon.setAttribute('aria-hidden', 'true');
+      zoomIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6M10 7v6"/></svg>';
+      photoButton.append(image, zoomIcon);
+      image.addEventListener('error', () => {
+        photoButton.remove();
+        const placeholder = document.createElement('div');
+        placeholder.className = 'cover-placeholder';
+        placeholder.textContent = title;
+        coverWrap.prepend(placeholder);
+      }, { once: true });
+      coverWrap.append(photoButton);
+    } else {
+      const placeholder = document.createElement('div');
+      placeholder.className = 'cover-placeholder';
+      placeholder.textContent = title;
+      coverWrap.append(placeholder);
+    }
+
+
+    if (isSold) {
+      const soldBadge = document.createElement('span');
+      soldBadge.className = 'sold-badge';
+      soldBadge.textContent = 'Sold';
+      coverWrap.append(soldBadge);
+    }
+
+    const details = document.createElement('div');
+    details.className = 'book-details';
+    const heading = document.createElement('div');
+    heading.className = 'book-heading';
+    const titleElement = document.createElement('h3');
+    titleElement.textContent = title;
+    const priceElement = document.createElement('span');
+    priceElement.className = 'price';
+    priceElement.textContent = formatPrice(row.price);
+    heading.append(titleElement, priceElement);
+
+
+    const bottom = document.createElement('div');
+    bottom.className = 'book-bottom';
+
+    const buyButton = document.createElement('button');
+    buyButton.className = 'buy-button';
+    buyButton.type = 'button';
+    buyButton.dataset.bookId = id ?? '';
+    buyButton.dataset.sold = String(isSold);
+    buyButton.dataset.title = title;
+    buyButton.append(document.createTextNode('Add to Basket '));
+    const arrow = document.createElement('span');
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '→';
+    buyButton.append(arrow);
+    buyButton.addEventListener('click', () => {
+      if (!id) return;
+      try {
+        if (!addToyBasketId(id)) {
+          if (basketFeedback) {
+            basketFeedback.textContent = 'This soft toy is already in your basket.';
+            basketFeedback.hidden = false;
+          }
+          return;
+        }
+        if (basketFeedback) {
+          basketFeedback.textContent = `${title} was added to your basket.`;
+          basketFeedback.hidden = false;
+        }
+        updateBasketLinks();
+        updateBasketButtons();
+      } catch (error) {
+        console.error('Unable to save the basket:', error);
+        if (basketFeedback) {
+          basketFeedback.textContent = 'We couldn’t save your basket. Please check your browser storage settings.';
+          basketFeedback.hidden = false;
+        }
+      }
+    });
+
+    bottom.append(buyButton);
+    details.append(heading, bottom);
+    card.append(coverWrap, details);
+    return card;
+  }
+
+  async function loadBooks() {
+    if (!bookGrid || !catalogState || !retryButton) return;
+
+    bookGrid.replaceChildren();
+    bookGrid.hidden = true;
+    bookGrid.setAttribute('aria-busy', 'true');
+    catalogState.hidden = false;
+    catalogState.textContent = 'Finding lovely soft toys for you...';
+    retryButton.hidden = true;
+
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from('soft_toys')
+        .select('id,name,price,image_url,quantity')
+        .gt('quantity', 0)
+        .order('name', { ascending: true });
+
+      if (error) throw error;
+      if (!Array.isArray(data)) throw new Error('Supabase returned an invalid books response.');
+
+      const rows = data.filter(
+        (row): row is BookRow => typeof row === 'object' && row !== null && !Array.isArray(row) && Number(row.quantity) > 0,
+      );
+
+      if (rows.length === 0) {
+        catalogState.textContent = 'No soft toys available just yet. Please check back soon.';
+        return;
+      }
+
+      bookGrid.append(...rows.map(createBookCard));
+      updateBasketButtons();
+      bookGrid.hidden = false;
+      catalogState.hidden = true;
+    } catch (error) {
+      console.error('Unable to load books from Supabase:', error);
+      catalogState.textContent = 'We couldn’t load the soft toys right now. Please try again.';
+      retryButton.hidden = false;
+    } finally {
+      bookGrid.setAttribute('aria-busy', 'false');
+    }
+  }
+
+  retryButton?.addEventListener('click', loadBooks);
+  void loadBooks();
+</script>
+
+<style>
+  .delivery-note { text-align: center; color: #355747; background: #fbe9ee; padding: 5px 8px; font-size: 11px; line-height: 1.4; }
+  :root {
+    --ink: #263d32;
+    --green: #355747;
+    --green-deep: #264536;
+    --cream: #f8f6ef;
+    --paper: #fffdf8;
+    --muted: #788076;
+    --line: #e7e4da;
+    --pink: #efb4b1;
+    --orange: #e48c58;
+    --serif: 'Fraunces', Georgia, serif;
+    --sans: 'DM Sans', Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; color: var(--ink); background: var(--cream); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  .page-width { width: min(1160px, calc(100% - 64px)); margin-inline: auto; }
+  .announcement { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 8px; color: #fffdf8; background: var(--green-deep); font-size: 11px; letter-spacing: .035em; }
+  .announcement > span { color: #e9bd7a; font-size: 13px; }
+  .announcement a { margin-left: 5px; color: #e9d4a9; text-decoration: underline; text-underline-offset: 3px; }
+
+  .site-header { height: 82px; display: flex; align-items: center; justify-content: space-between; gap: 28px; padding-inline: max(32px, calc((100% - 1260px) / 2)); background: var(--pink); }
+  .brand { display: inline-flex; align-items: center; gap: 9px; flex-shrink: 0; }
+  .brand-mark { width: 48px; height: 48px; display: grid; place-items: center; color: var(--green);  }
+  .brand-mark img { width: 100%; height: 100%; display: block; object-fit: contain; border-radius: 50%; }
+  .brand-mark svg { width: 100%; }
+  .brand-mark path { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .brand-name { font-family: var(--serif); font-size: 18px; letter-spacing: -.055em; line-height: 1; }
+  .brand-name b { display: block; font-size: 15px; font-weight: 500; letter-spacing: .005em; }
+  .main-nav { display: flex; align-items: center; gap: 38px; margin-left: 45px; }
+  .main-nav a { color: #523e3d; font-size: 12px; transition: color .2s ease; }
+  .main-nav a:hover, .main-nav a.current { color: #894f4c; }
+  .main-nav a.current { font-weight: 700; }
+  .header-cta { padding: 12px 17px; border: 1px solid #d6a09e; border-radius: 999px; font-size: 11px; font-weight: 700; transition: background .2s, color .2s; }
+  .header-cta span { margin-left: 8px; color: var(--orange); }
+  .header-cta:hover { color: white; background: var(--green); }
+
+  .books-hero { position: relative; overflow: hidden; padding: 14px 0 10px; background: #e9eee5; }
+  .books-hero .page-width { position: relative; }
+  .eyebrow { color: #758174; font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+  .eyebrow > span { margin-right: 7px; color: var(--orange); font-size: 14px; vertical-align: -1px; }
+  h1, h2, h3, p { margin-top: 0; }
+  .books-hero h1 { margin: 9px 0 8px; font-family: var(--serif); font-size: clamp(32px, 4vw, 48px); font-weight: 500; letter-spacing: -.065em; line-height: .99; }
+  .books-hero h1 em { color: #82927a; font-weight: 500; }
+  .books-hero p { margin-bottom: 10px; color: #6b746c; font-size: 13px; line-height: 1.7; }
+  .hero-link { display: inline-flex; align-items: center; gap: 13px; color: var(--green); font-size: 10px; font-weight: 700; }
+  .hero-link span { color: var(--orange); font-size: 15px; }
+  .hero-doodle { position: absolute; color: #d29a5e; }
+  .doodle-flower { right: 13%; top: 26px; font-size: 55px; }
+  .doodle-star { right: 4%; bottom: 4px; color: #c9775a; font-size: 31px; }
+
+  .catalog { padding-top: 24px; padding-bottom: 60px; }
+  .catalog-heading { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin-bottom: 15px; }
+  .catalog-heading h2 { margin: 9px 0 0; font-family: var(--serif); font-size: 34px; font-weight: 500; letter-spacing: -.05em; }
+  .catalog-heading > p { margin: 0 0 5px; color: #83877d; font-size: 10px; }
+  .catalog-heading > p span { margin-left: 5px; color: var(--orange); }
+  .catalog-state { padding: 38px 16px; color: #747d72; text-align: center; font-size: 12px; }
+  .basket-feedback { margin: -10px 0 18px; color: var(--green); font-size: 11px; }
+  .retry-button { display: block; margin: -20px auto 28px; padding: 9px 15px; border: 1px solid #cfd7cb; border-radius: 3px; color: var(--green); background: transparent; cursor: pointer; font-size: 10px; font-weight: 700; }
+  .retry-button[hidden] { display: none; }
+  .retry-button:hover { color: #fffdf8; background: var(--green); }
+  .basket-link { flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; padding: 11px 15px; border: 2px solid #bd8583; border-radius: 999px; color: #523e3d; font-size: 12px; font-weight: 700; transition: background .2s, color .2s; }
+  .basket-link:hover { color: #fffdf8; background: var(--green); }
+  .basket-count { min-width: 17px; height: 17px; display: inline-grid; place-items: center; border-radius: 50%; color: #fffdf8; background: var(--green); font-size: 9px; line-height: 1; }
+  .book-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 20px; }
+  .book-grid[hidden] { display: none; }
+  :global(.book-card) { min-width: 0; overflow: hidden; border: 1px solid #ebe8de; border-radius: 5px; background: var(--paper); transition: transform .2s ease, box-shadow .2s ease; }
+  :global(.book-card:hover) { transform: translateY(-4px); box-shadow: 0 12px 28px #263d3210; }
+  :global(.cover-wrap) { position: relative; display: grid; place-items: center; min-height: 272px; padding: 15px; overflow: hidden; background: #f0eee6; }
+  :global(.book-cover) { width: 178px; max-width: 100%; aspect-ratio: 320 / 440; display: block; border-radius: 3px 6px 6px 3px; box-shadow: 6px 7px 12px #263d3220; object-fit: cover; transition: transform .3s ease; }
+  :global(.cover-placeholder) { width: 178px; max-width: 100%; aspect-ratio: 320 / 440; display: grid; place-items: center; padding: 20px; border-radius: 3px 6px 6px 3px; color: #49624f; background: linear-gradient(145deg, #dce8ce, #efdfc4 58%, #e8c9b8); box-shadow: 6px 7px 12px #263d3220; font-family: var(--serif); font-size: 19px; text-align: center; }
+  :global(.book-card:hover .book-cover) { transform: rotate(-1deg); }
+  :global(.book-card:hover .cover-placeholder) { transform: rotate(-1deg); }
+  :global(.sold-badge) { position: absolute; top: 25px; right: 24px; padding: 6px 9px; border-radius: 999px; color: #865548; background: #f1dcd3; font-size: 8px; font-weight: 700; }
+  :global(.cover-sparkle) { position: absolute; right: 22px; bottom: 20px; color: #c89158; font-size: 18px; }
+  :global(.book-details) { padding: 15px 15px 14px; }
+  :global(.book-heading) { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+  :global(.book-heading h3) { min-width: 0; margin: 0; overflow-wrap: anywhere; font-family: var(--serif); font-size: 17px; font-weight: 500; letter-spacing: -.025em; line-height: 1.2; }
+  :global(.price) { flex-shrink: 0; padding-top: 2px; color: var(--green); font-size: 12px; font-weight: 700; }
+  :global(.author) { margin: 5px 0 14px; color: #92958b; font-size: 10px; }
+  :global(.book-bottom) { display: flex; align-items: center; justify-content: flex-end; gap: 7px; padding-top: 12px; border-top: 1px solid var(--line); }
+  :global(.buy-button) { flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 11px; border: 0; border-radius: 3px; color: #fffdf8; background: var(--green); cursor: pointer; font-size: 9px; font-weight: 700; transition: background .2s ease; }
+  :global(.buy-button:hover) { background: var(--green-deep); }
+  :global(.buy-button:disabled) { color: #fffdf8; background: #8c9389; cursor: not-allowed; }
+  :global(.buy-button span) { font-size: 14px; font-weight: 400; }
+  .site-footer { padding: 31px 0 17px; border-top: 1px solid #e8e4d9; background: #f3f1e8; }
+  .footer-inner { min-height: 49px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+  .footer-brand .brand-mark { width: 29px; height: 29px; }
+  .footer-brand .brand-name { font-size: 15px; }
+  .footer-brand .brand-name b { font-size: 13px; }
+  .footer-handle, .back-home { color: #747d72; font-size: 10px; }
+  .back-home span { margin-left: 6px; color: var(--orange); font-size: 14px; }
+  .footer-bottom { display: flex; justify-content: space-between; gap: 15px; margin-top: 24px; padding-top: 15px; border-top: 1px solid #e4e1d7; color: #9a9b91; font-size: 9px; }
+
+  @media (max-width: 900px) {
+    .main-nav { gap: 20px; margin-left: 0; }
+    .book-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    :global(.cover-wrap) { min-height: 250px; }
+  }
+
+  @media (max-width: 650px) {
+    .page-width { width: min(100% - 36px, 500px); }
+    .announcement { padding-inline: 10px; font-size: 9px; }
+    .site-header { height: 64px; gap: 8px; padding-inline: 12px; }
+    .brand { gap: 5px; }
+    .brand-mark { width: 26px; height: 26px; }
+    .brand-name { font-size: 14px; }
+    .brand-name b { font-size: 12px; }
+    .main-nav { display: none; }
+    .basket-link { gap: 5px; padding: 9px 11px; font-size: 10px; }
+    .header-cta { padding: 8px 9px; font-size: 9px; }
+    .header-cta span { margin-left: 4px; }
+    .books-hero { padding: 9px 0 7px; }
+    .books-hero h1 { font-size: clamp(28px, 8vw, 36px); }
+    .books-hero p { max-width: 275px; font-size: 12px; }
+    .doodle-flower { top: 8px; right: 2%; font-size: 24px; }
+    .doodle-star { right: 0; bottom: 0; font-size: 22px; }
+    .catalog { padding-top: 20px; padding-bottom: 45px; }
+    .catalog-heading { align-items: start; flex-direction: column; gap: 8px; }
+    .catalog-heading h2 { font-size: 30px; }
+    .book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px 11px; }
+    :global(.cover-wrap) { min-height: 205px; padding: 11px; }
+    :global(.book-cover) { width: 140px; }
+    :global(.cover-placeholder) { width: 140px; padding: 12px; font-size: 16px; }
+    :global(.sold-badge) { top: 17px; right: 15px; padding: 5px 7px; font-size: 7px; }
+    :global(.cover-sparkle) { right: 12px; bottom: 12px; font-size: 15px; }
+    :global(.book-details) { padding: 12px 10px 10px; }
+    :global(.book-heading) { gap: 4px; }
+    :global(.book-heading h3) { font-size: 14px; }
+    :global(.price) { font-size: 11px; }
+    :global(.author) { margin-bottom: 11px; font-size: 9px; }
+    :global(.book-bottom) { align-items: start; flex-direction: column; gap: 9px; }
+    :global(.buy-button) { width: 100%; justify-content: center; }
+    .footer-inner { flex-wrap: wrap; }
+    .footer-handle { order: 3; width: 100%; }
+    .footer-bottom { font-size: 8px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+  }
+  .books-hero .page-width { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  .band-copy { min-width:0; }
+  .band-shop-button { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; min-height:46px; padding:10px 18px; border-radius:12px; color:#fffdf8; background:var(--green); font-size:13px; font-weight:700; text-align:center; transition:background .2s; }
+  .band-shop-button:hover { background:var(--green-deep); }
+  @media (max-width:650px) { .books-hero .page-width { gap:8px; } .band-shop-button { max-width:42%; padding:10px; } }
+  .photo-viewer { position:fixed; inset:0; margin:auto; border:0; padding:12px; border-radius:14px; width:min(94vw,850px); max-width:94vw; max-height:94dvh; background:#282c29; color:#fffdf8; }
+  .photo-viewer::backdrop { background:rgba(0,0,0,.78); }
+  .viewer-toolbar { display:flex; justify-content:flex-end; gap:8px; padding-bottom:8px; }
+  .viewer-toolbar button { min-width:44px; min-height:44px; border:1px solid #929b93; border-radius:9px; background:transparent; color:white; font-size:24px; cursor:pointer; }
+  .viewer-stage { width:100%; height:min(70dvh,660px); overflow:auto; overscroll-behavior:contain; touch-action:pan-x pan-y; }
+  .viewer-image { display:block; width:100%; height:100%; object-fit:contain; }
+  .viewer-caption { text-align:center; margin:10px 0 0; font-size:13px; overflow-wrap:anywhere; }
+  :global(.photo-trigger) { display:grid; place-items:center; position:relative; width:100%; border:0; padding:0; background:transparent; cursor:zoom-in; }
+  :global(.photo-trigger:focus-visible) { outline:2px solid #355747; outline-offset:3px; }
+  :global(.photo-zoom-icon) { position:absolute; bottom:4px; right:4px; width:30px; height:30px; display:grid; place-items:center; border-radius:50%; background:#fffdf8; color:#355747; box-shadow:0 1px 5px #263d3220; pointer-events:none; }
+  :global(.photo-zoom-icon svg) { width:18px; height:18px; }
+  :global(body:has(.photo-viewer[open])) { overflow:hidden; }
+</style>

@@ -60,10 +60,10 @@
         <p class="notice" id="dashboard-notice" role="status" aria-live="polite" hidden></p>
 
         <div class="admin-tabs" role="tablist" aria-label="Book management">
-          <button type="button" role="tab" id="add-books-tab" aria-controls="add-books-panel" aria-selected="true" tabindex="0">＋ Add Books</button>
-          <button type="button" role="tab" id="manage-books-tab" aria-controls="manage-books-panel" aria-selected="false" tabindex="-1">Manage Books</button>
-          <button type="button" role="tab" id="add-toys-tab" aria-controls="add-toys-panel" aria-selected="false" tabindex="-1">＋ Add Soft Toys</button>
-          <button type="button" role="tab" id="manage-toys-tab" aria-controls="manage-toys-panel" aria-selected="false" tabindex="-1">Manage Soft Toys</button>
+          <button type="button" role="tab" id="add-books-tab" aria-controls="add-books-panel" aria-selected="true" tabindex="0">＋ Add books</button>
+          <button type="button" role="tab" id="manage-books-tab" aria-controls="manage-books-panel" aria-selected="false" tabindex="-1">Manage books</button>
+          <button type="button" role="tab" id="add-toys-tab" aria-controls="add-toys-panel" aria-selected="false" tabindex="-1">＋ Add items</button>
+          <button type="button" role="tab" id="manage-toys-tab" aria-controls="manage-toys-panel" aria-selected="false" tabindex="-1">Manage items</button>
         </div>
         <div class="admin-layout">
           <section class="panel editor-panel" id="add-books-panel" role="tabpanel" aria-labelledby="add-books-tab">
@@ -158,20 +158,20 @@
           <section class="panel editor-panel" id="add-toys-panel" role="tabpanel" aria-labelledby="add-toys-tab" hidden>
             <div class="panel-heading"><h2 id="toy-editor-title">Add a soft toy</h2></div>
             <form id="toy-form">
-              <label for="toy-photo">Take photo or choose from library</label>
-              <input id="toy-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,.heic,.heif" />
-              <img id="toy-photo-preview" alt="Selected soft toy" hidden style="max-width:150px;max-height:150px;object-fit:contain" />
-              <label for="toy-name">Soft toy name</label><input id="toy-name" required maxlength="200" />
+              <div class="photo-picker">
+                <label for="toy-photo" class="photo-label">
+                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 6h4l2-3h4l2 3h4a2 2 0 0 1 2 2v11H2V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="12" r="4"/></svg>
+                  <strong>Take photo or choose from library</strong>
+                  <span>Soft toy photo · automatically resized and compressed · up to 30 MB before processing</span>
+                  <img id="toy-photo-preview" alt="Selected soft toy" hidden />
+                </label>
+                <input id="toy-photo" name="cover" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,.heic,.heif" />
+                
+              </div>
+              <label for="toy-name">Soft toy name</label><input id="toy-name" required maxlength="200" placeholder="Enter soft toy name" />
               <label for="toy-price">Price (£)</label><input id="toy-price" type="number" min="0" max="99999999.99" step="0.01" required />
+               <div class="quick-options" role="group" aria-label="Quick toy price selection">{['1','2','3','4'].map((price) => <button type="button" data-toy-price={price}>£{price}</button>)}<button type="button" data-toy-price="other">Other</button></div>
               <label for="toy-quantity">Quantity available</label><input id="toy-quantity" type="number" min="0" max="2147483647" step="1" value="1" required />
-              <fieldset style="border:1px solid #e7e4da;border-radius:12px;padding:12px;margin:16px 0;min-width:0">
-                <legend>Link to books</legend>
-                <label for="toy-book-search">Search your books</label>
-                <input id="toy-book-search" type="search" placeholder="Search by title or author" />
-                <p id="toy-book-status" role="status">Loading books…</p>
-                <div id="toy-book-options" style="max-height:260px;overflow:auto"></div>
-                <button id="toy-book-retry" type="button" class="quiet-button" hidden>Reload books</button>
-              </fieldset>
               <div class="form-actions"><button class="primary-button" type="submit">Save soft toy</button><button id="toy-another" class="quiet-button" type="submit">Save and add another</button><button id="toy-cancel" class="quiet-button" type="button" hidden>Cancel edit</button></div>
             </form>
           </section>
@@ -425,7 +425,6 @@
 
   function selectAdminTab(id: string, focus = false) {
     if (id === 'manage-toys-tab') void loadToys();
-    if (id === 'add-toys-tab' && !toyBooksReady && !savingToy) void loadToyBooks();
     if (id !== "add-books-tab") { stopIsbnCamera(); isbnRequest++; if (isbnLookup) isbnLookup.disabled = false; }
     for (const tab of adminTabs) {
       const selected = tab.id === id;
@@ -459,74 +458,11 @@
   const toyList = document.querySelector<HTMLElement>('#toy-list');
   const toyCancel = document.querySelector<HTMLButtonElement>('#toy-cancel');
   const toyAnother = document.querySelector<HTMLButtonElement>('#toy-another');
+  document.querySelectorAll<HTMLButtonElement>('[data-toy-price]').forEach(button=>button.addEventListener('click',()=>{if(!toyPrice)return;toyPrice.value=button.dataset.toyPrice==='other'?'':button.dataset.toyPrice||'';toyPrice.focus();}));
   let editingToy: ToyRow | null = null;
   let toyPreviewUrl: string | undefined;
   let toyLoadRequest = 0;
   let savingToy = false;
-  const toyBookSearch = document.querySelector<HTMLInputElement>('#toy-book-search');
-  const toyBookOptions = document.querySelector<HTMLElement>('#toy-book-options');
-  const toyBookStatus = document.querySelector<HTMLElement>('#toy-book-status');
-  const toyBookRetry = document.querySelector<HTMLButtonElement>('#toy-book-retry');
-  let toyBookRows: BookRow[] = [];
-  let selectedToyBooks = new Set<string>();
-  let originalToyBooks = new Set<string>();
-  let toyBooksReady = false;
-  let toyBooksRequest = 0;
-  function renderToyBooks() {
-    if(!toyBookOptions || !toyBookStatus) return;
-    toyBookOptions.replaceChildren();
-    if(!toyBooksReady) return;
-    const query=(toyBookSearch?.value || '').trim().toLowerCase();
-    const rows=toyBookRows.filter(book=> ((getString(book,['title']) || '')+' '+(getString(book,['author']) || '')).toLowerCase().includes(query));
-    toyBookStatus.textContent=selectedToyBooks.size+' selected'+(rows.length?'':' · No matching books');
-    for(const book of rows){
-      const label=document.createElement('label');
-      label.style.cssText='display:flex;align-items:center;gap:10px;padding:8px 0;margin:0;border-bottom:1px solid #e7e4da;font-weight:400';
-      const check=document.createElement('input');
-      check.type='checkbox';check.style.cssText='width:20px;height:20px;flex:none';check.checked=selectedToyBooks.has(String(book.id));check.disabled=savingToy;
-      check.onchange=()=>{if(check.checked) selectedToyBooks.add(String(book.id));else selectedToyBooks.delete(String(book.id));if(toyBookStatus)toyBookStatus.textContent=selectedToyBooks.size+' selected';};
-      const labelText=document.createElement('span');
-      labelText.textContent=(getString(book,['title']) || 'Untitled book')+(book.sold===true?' (sold)':'')+(getString(book,['author'])?' — '+getString(book,['author']):'');
-      label.append(check,labelText);toyBookOptions.append(label);
-    }
-  }
-  async function loadToyBooks(){
-    if(!supabase || dashboardPanel?.hidden) return;
-    const request=++toyBooksRequest;
-    const id=editingToy?.id;
-    toyBooksReady=false;
-    toyBookOptions?.replaceChildren();
-    if(toyBookStatus) toyBookStatus.textContent='Loading books…';
-    if(toyBookRetry) toyBookRetry.hidden=true;
-    try{
-      const rows:BookRow[]=[];
-      for(let offset=0;;offset+=500){
-        const {data,error}=await supabase.from('books').select('id,title,author,sold').order('title').order('id').range(offset,offset+499);
-        if(request!==toyBooksRequest)return;
-        if(error)throw error;
-        rows.push(...(data||[]));if(!data||data.length<500)break;
-      }
-      const linked=new Set<string>();
-      if(id){
-        for(let offset=0;;offset+=500){
-          const {data,error}=await supabase.from('book_soft_toys').select('book_id').eq('toy_id',id).order('book_id').range(offset,offset+499);
-          if(request!==toyBooksRequest)return;
-          if(error)throw error;
-          for(const row of data||[])linked.add(String(row.book_id));
-          if(!data||data.length<500)break;
-        }
-      }
-      if(request!==toyBooksRequest)return;
-      toyBookRows=rows;originalToyBooks=linked;selectedToyBooks=new Set(linked);toyBooksReady=true;renderToyBooks();
-    }catch(error){
-      if(request!==toyBooksRequest)return;
-      if(toyBookStatus)toyBookStatus.textContent='Could not load book links. Reload before saving.';
-      if(toyBookRetry)toyBookRetry.hidden=false;
-      console.error(error);
-    }
-  }
-  toyBookSearch?.addEventListener('input',renderToyBooks);
-  toyBookRetry?.addEventListener('click',()=>void loadToyBooks());
   function showToyPhoto(url?:string) {
     if (!toyPreview) return;
     if (url) toyPreview.src = url; else toyPreview.removeAttribute('src');
@@ -534,8 +470,6 @@
   }
   function resetToyEditor() {
     editingToy = null;
-    toyBooksRequest++; toyBooksReady=false; selectedToyBooks.clear(); originalToyBooks.clear();
-    toyBookOptions?.replaceChildren();
     toyForm?.reset();
     if (toyPreviewUrl) URL.revokeObjectURL(toyPreviewUrl);
     toyPreviewUrl = undefined;
@@ -597,10 +531,7 @@
     if(!supabase || !toyForm || !toyName || !toyPrice || !toyQuantity || savingToy || dashboardPanel?.hidden) return;
     const name=toyName.value.trim(),price=Number(toyPrice.value),quantity=Number(toyQuantity.value);
     if(!name || !Number.isFinite(price) || price<0 || !Number.isInteger(quantity) || quantity<0) return;
-    if(!toyBooksReady){setNotice(dashboardNotice,'Wait for the book list to load before saving.','error');return;}
     const previous=editingToy;
-    const selected=new Set(selectedToyBooks);
-    const originalLinks=new Set(originalToyBooks);
     const another=event.submitter===toyAnother && !previous;
     const original=toyPhoto?.files?.[0];
     if(!original && !previous?.image_url){setNotice(dashboardNotice,'Choose a soft toy photo first.','error');return;}
@@ -609,7 +540,6 @@
     controls.forEach(c=>c.disabled=true);
     let uploaded:string|undefined;
     let committed=false;
-    let savedToyId:string|undefined;
     try{
       let image_url=previous?.image_url || '';
       if(original){
@@ -624,30 +554,13 @@
       const result=previous?await supabase.from('soft_toys').update(values).eq('id',previous.id).select('id').single():await supabase.from('soft_toys').insert(values).select('id').single();
       if(result.error) throw result.error;
       committed=true;
-      savedToyId=String(result.data.id);
-      const added=[...selected].filter(id=>!originalLinks.has(id));
-      const removed=[...originalLinks].filter(id=>!selected.has(id));
-      if(added.length){
-        const {error}=await supabase.from('book_soft_toys').upsert(added.map(book_id=>({book_id,toy_id:savedToyId})),{onConflict:'book_id,toy_id',ignoreDuplicates:true});
-        if(error)throw error;
-      }
-      for(let start=0;start<removed.length;start+=100){
-        const {error}=await supabase.from('book_soft_toys').delete().eq('toy_id',savedToyId).in('book_id',removed.slice(start,start+100));
-        if(error)throw error;
-      }
       resetToyEditor();
-      setNotice(dashboardNotice,'Soft toy and book links saved.','success');
-      if(!another) selectAdminTab('manage-toys-tab');else {void loadToyBooks();toyName.focus();}
+      setNotice(dashboardNotice,'Soft toy saved.','success');
+      if(!another) selectAdminTab('manage-toys-tab');else {toyName.focus();}
     }catch(error){
       if(uploaded&&!committed) await supabase.storage.from('soft-toys-images').remove([uploaded]);
-      if(committed && savedToyId){
-        resetToyEditor();
-        selectAdminTab('manage-toys-tab');
-        setNotice(dashboardNotice,'Toy saved, but book links could not all be saved. Reopen Edit and review the selected books.','error');
-        return;
-      }
       setNotice(dashboardNotice,'Could not save soft toy: '+(error instanceof Error?error.message:String((error as {message?:string})?.message||'Check database and storage permissions.')),'error');
-    }finally{savingToy=false;controls.forEach(c=>c.disabled=false);renderToyBooks();}
+    }finally{savingToy=false;controls.forEach(c=>c.disabled=false);}
   });
   document.getElementById('toy-refresh')?.addEventListener('click',()=>void loadToys());
 

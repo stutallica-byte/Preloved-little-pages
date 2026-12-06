@@ -24,12 +24,9 @@
           <span class="brand-mark" aria-hidden="true"><img src="/preloved-little-pages-logo.webp" alt="" width="56" height="56" decoding="async" /></span>
           <span class="brand-name">Preloved <b>Little Pages</b></span>
         </a>
-        <a class="brand-story-link" href="/our-story/">Our Story <span aria-hidden="true">→</span></a>
       </div>
 
       <nav class="main-nav" aria-label="Main navigation">
-        <a href="/books/">Shop books</a>
-        <a href="/our-story/#how-it-works">How it works</a>
         <a href="/our-story/">Our story</a>
       </nav>
 
@@ -45,18 +42,15 @@
       </div>
       <section class="hero page-width" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <div class="eyebrow"><span class="eyebrow-star">✳</span> Welcome to a little world of stories</div>
           <h1 id="hero-title">Little books.<br />Big <em>adventures.</em></h1>
           <p>
             The next chapter starts here. Find gently read children's books ready
             to be loved all over again.
           </p>
-          <a class="button button-dark" href="/books/">
-            Browse the books <span aria-hidden="true">→</span>
+          <div class="hero-actions"><a class="button button-dark" href="/books/">
+            Book shop
           </a>
-          <div class="hero-note">
-            <span>Good stories are even better <b>when shared.</b></span>
-          </div>
+          <a class="button button-dark" href="/more-than-books/">More than books</a></div>
         </div>
 
         <div class="hero-art" aria-label="A cosy illustrated storytime scene">
@@ -161,7 +155,7 @@
   .header-cta { padding: 12px 17px; border: 1px solid #d6a09e; border-radius: 999px; font-size: 11px; font-weight: 700; transition: background .2s, color .2s; }
   .header-cta span { margin-left: 8px; color: var(--orange); }
   .header-cta:hover { color: white; background: var(--green); }
-  .basket-link { flex-shrink: 0; display: inline-flex; align-items: center; gap: 7px; padding: 10px 12px; border: 1px solid #d6a09e; border-radius: 999px; color: #523e3d; font-size: 11px; font-weight: 700; transition: background .2s, color .2s; }
+  .basket-link { flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; padding: 11px 15px; border: 2px solid #bd8583; border-radius: 999px; color: #523e3d; font-size: 12px; font-weight: 700; transition: background .2s, color .2s; }
   .basket-link:hover { color: #fffdf8; background: var(--green); }
   .basket-count { min-width: 17px; height: 17px; display: inline-grid; place-items: center; border-radius: 50%; color: #fffdf8; background: var(--green); font-size: 9px; line-height: 1; }
 
@@ -360,7 +354,7 @@
     .brand-name { font-size: 14px; }
     .brand-name b { font-size: 12px; }
     .main-nav { display: none; }
-    .basket-link { gap: 4px; padding: 8px; font-size: 9px; }
+    .basket-link { gap: 5px; padding: 9px 11px; font-size: 10px; }
     .header-cta { padding: 8px 9px; font-size: 9px; }
     .header-cta span { margin-left: 4px; }
     .hero { min-height: auto; grid-template-columns: 1fr; gap: 18px; padding: 30px 0 83px; }
@@ -444,4 +438,8 @@
     .hero-photo { height: 19svh; }
     .hero h1 { font-size: clamp(28px, 8.5vw, 36px); }
   }
+.hero-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; width:100%; }
+  .hero-actions .button { width:100%; min-width:0; min-height:46px; padding:10px 12px; justify-content:center; box-sizing:border-box; text-align:center; border-radius:12px; font-size:13px; }
+  .hero-actions .button span { flex-shrink:0; }
+  @media (max-width:650px) { .hero-actions { gap:10px; } .hero-actions .button { padding:10px; font-size:13px; } }
 </style>

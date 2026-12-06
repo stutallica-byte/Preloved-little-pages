@@ -27,8 +27,6 @@
         <span class="brand-name">Preloved <b>Little Pages</b></span>
       </a>
       <nav class="main-nav" aria-label="Main navigation">
-        <a class="current" href="/books/" aria-current="page">Books</a>
-        <a href="/our-story/#how-it-works">How it works</a>
         <a href="/our-story/">Our story</a>
       </nav>
       <a class="basket-link" data-basket-link href="/basket/" aria-label="Basket, 0 items">
@@ -40,23 +38,13 @@
     <main>
       <section class="books-hero">
         <div class="page-width">
-          <span class="eyebrow"><span aria-hidden="true">✳</span> A shelf full of second chances</span>
-          <h1>Find their next<br /><em>favourite story.</em></h1>
-          <p>Quality preloved books, ready for little hands and big imaginations.</p>
-          <a class="hero-link" href="#book-shelf">Explore the books <span aria-hidden="true">↓</span></a>
-          <span class="hero-doodle doodle-flower" aria-hidden="true">✿</span>
-          <span class="hero-doodle doodle-star" aria-hidden="true">✳</span>
+          <div class="band-copy"><h1>Find their next <em>favourite story.</em></h1>
+          <p>Quality preloved books, ready for little hands and big imaginations.</p></div>
+          <a class="band-shop-button" href="/more-than-books/">More than books</a>
         </div>
       </section>
 
-      <section class="catalog page-width" id="book-shelf" aria-labelledby="catalog-title">
-        <div class="catalog-heading">
-          <div>
-            <span class="eyebrow">Picked and checked with care</span>
-            <h2 id="catalog-title">The little bookshop</h2>
-          </div>
-          <p><span id="book-count">Loading</span> lovely finds <span aria-hidden="true">✦</span></p>
-        </div>
+      <section class="catalog page-width" id="book-shelf" aria-label="Book catalogue">
         <p class="basket-feedback" id="basket-feedback" role="status" aria-live="polite" hidden></p>
 
         <div class="catalog-state" id="catalog-state" role="status" aria-live="polite">
@@ -81,18 +69,68 @@
         <span>Small pages. Big-hearted stories.</span>
       </div>
     </footer>
+    <dialog class="photo-viewer" aria-label="Enlarged product photo">
+      <div class="viewer-toolbar">
+        <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+        <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+        <button type="button" data-close aria-label="Close photo" autofocus>×</button>
+      </div>
+      <div class="viewer-stage"><img class="viewer-image" alt="" /></div>
+      <p class="viewer-caption"></p>
+    </dialog>
   </body>
 </html>
 
 <script>
-  import { addBasketId, getBasketIds, normalizeBookId, onBasketChange, addToyBasketId, getToyBasketIds, getBasketCount } from '../lib/basket';
+  import { addBasketId, getBasketIds, normalizeBookId, onBasketChange, getBasketCount } from '../lib/basket';
   import { getSupabaseClient } from '../lib/supabase';
+
+  const viewer = document.querySelector<HTMLDialogElement>('.photo-viewer')!;
+  const viewerImage = viewer.querySelector<HTMLImageElement>('.viewer-image')!;
+  const stage = viewer.querySelector<HTMLDivElement>('.viewer-stage')!;
+  const caption = viewer.querySelector<HTMLParagraphElement>('.viewer-caption')!;
+  let zoom = 1;
+  let trigger: HTMLButtonElement | null = null;
+  let pinchStart = 0;
+  let pinchZoom = 1;
+  function setZoom(value: number) {
+    zoom = Math.max(1, Math.min(4, value));
+    viewerImage.style.width = (zoom * 100) + '%';
+    viewerImage.style.height = (zoom * 100) + '%';
+  }
+  function openPhoto(url: string, title: string, button: HTMLButtonElement) {
+    trigger = button;
+    viewerImage.src = url;
+    viewerImage.alt = title;
+    caption.textContent = title;
+    setZoom(1);
+    viewer.showModal();
+    stage.scrollTo(0, 0);
+  }
+  viewer.querySelector('[data-close]')?.addEventListener('click', () => viewer.close());
+  viewer.querySelector('[data-zoom="in"]')?.addEventListener('click', () => setZoom(zoom + .5));
+  viewer.querySelector('[data-zoom="out"]')?.addEventListener('click', () => setZoom(zoom - .5));
+  viewer.addEventListener('click', event => { if (event.target === viewer) viewer.close(); });
+  viewer.addEventListener('close', () => { viewerImage.removeAttribute('src'); trigger?.focus(); trigger = null; });
+  stage.addEventListener('touchstart', event => {
+    if (event.touches.length === 2) {
+      pinchStart = Math.hypot(event.touches[0].clientX - event.touches[1].clientX, event.touches[0].clientY - event.touches[1].clientY);
+      pinchZoom = zoom;
+    }
+  }, { passive: true });
+  stage.addEventListener('touchmove', event => {
+    if (event.touches.length !== 2 || !pinchStart) return;
+    event.preventDefault();
+    const distance = Math.hypot(event.touches[0].clientX - event.touches[1].clientX, event.touches[0].clientY - event.touches[1].clientY);
+    setZoom(pinchZoom * distance / pinchStart);
+  }, { passive: false });
+  stage.addEventListener('touchend', () => { pinchStart = 0; });
+  stage.addEventListener('touchcancel', () => { pinchStart = 0; });
 
   type BookRow = Record<string, unknown>;
 
   const bookGrid = document.querySelector<HTMLDivElement>('#book-grid');
   const catalogState = document.querySelector<HTMLDivElement>('#catalog-state');
-  const bookCount = document.querySelector<HTMLSpanElement>('#book-count');
   const retryButton = document.querySelector<HTMLButtonElement>('#retry-books');
   const basketFeedback = document.querySelector<HTMLParagraphElement>('#basket-feedback');
   const basketLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-basket-link]')];
@@ -110,61 +148,7 @@
     }
   }
 
-  type Toy = {id:string;name:string;price:number;image_url:string|null;quantity:number};
-  const companions = new Map<string,Toy[]>();
-  function updateToyButtons(){
-    const saved=new Set(getToyBasketIds());
-    for(const button of bookGrid?.querySelectorAll<HTMLButtonElement>('[data-toy-id]') || []){
-      button.disabled=saved.has(button.dataset.toyId || '');
-      button.textContent=button.disabled?'In Basket':'Add soft toy';
-    }
-  }
-  function createCompanions(bookId:string):HTMLElement|null{
-    const toys=companions.get(bookId);
-    if(!toys?.length)return null;
-    const section=document.createElement('section');section.className='story-companions';
-    const title=document.createElement('h4');title.textContent='Bring your story to life';
-    const intro=document.createElement('p');intro.textContent='Choose your story companions';
-    section.append(title,intro);
-    for(const toy of toys){
-      const row=document.createElement('div');row.className='companion-row';
-      const url=getImageUrl(toy);
-      if(url){const image=document.createElement('img');image.src=url;image.alt=toy.name;image.loading='lazy';row.append(image);}
-      const info=document.createElement('div');info.className='companion-info';
-      const name=document.createElement('strong');name.textContent=toy.name;
-      const price=document.createElement('span');price.textContent=formatPrice(toy.price);
-      const button=document.createElement('button');button.type='button';button.dataset.toyId=toy.id;button.textContent='Add soft toy';
-      button.setAttribute('aria-label','Add '+toy.name+' to basket');
-      button.onclick=()=>{try{
-        if(!addToyBasketId(toy.id))return;
-        if(basketFeedback){basketFeedback.textContent=toy.name+' was added to your basket.';basketFeedback.hidden=false;}
-        updateBasketLinks();updateToyButtons();
-      }catch{if(basketFeedback){basketFeedback.textContent='We couldn’t save your basket.';basketFeedback.hidden=false;}}};
-      info.append(name,price,button);row.append(info);section.append(row);
-    }
-    return section;
-  }
-  async function loadCompanions(){
-    companions.clear();
-    try{
-      const client=getSupabaseClient();
-      const toys=new Map<string,Toy>();
-      for(let offset=0;;offset+=500){
-        const {data,error}=await client.from('soft_toys').select('id,name,price,image_url,quantity').gt('quantity',0).order('id').range(offset,offset+499);
-        if(error)throw error;
-        for(const toy of data||[])toys.set(toy.id,toy);
-        if(!data||data.length<500)break;
-      }
-      for(let offset=0;;offset+=500){
-        const {data,error}=await client.from('book_soft_toys').select('book_id,toy_id').order('book_id').order('toy_id').range(offset,offset+499);
-        if(error)throw error;
-        for(const link of data||[]){const toy=toys.get(link.toy_id);if(toy){const id=String(link.book_id);companions.set(id,[...(companions.get(id)||[]),toy]);}}
-        if(!data||data.length<500)break;
-      }
-    }catch(error){companions.clear();console.error('Could not load story companions:',error);}
-  }
   function updateBasketButtons() {
-    updateToyButtons();
     let savedIds: Set<string>;
     try {
       savedIds = new Set(getBasketIds());
@@ -245,14 +229,24 @@
       image.src = imageUrl;
       image.alt = `Cover of ${title}`;
       image.loading = 'lazy';
+      const photoButton = document.createElement('button');
+      photoButton.type = 'button';
+      photoButton.className = 'photo-trigger';
+      photoButton.setAttribute('aria-label', 'Enlarge photo of ' + title);
+      photoButton.addEventListener('click', () => openPhoto(imageUrl, title, photoButton));
+      const zoomIcon = document.createElement('span');
+      zoomIcon.className = 'photo-zoom-icon';
+      zoomIcon.setAttribute('aria-hidden', 'true');
+      zoomIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6M10 7v6"/></svg>';
+      photoButton.append(image, zoomIcon);
       image.addEventListener('error', () => {
-        image.remove();
+        photoButton.remove();
         const placeholder = document.createElement('div');
         placeholder.className = 'cover-placeholder';
         placeholder.textContent = title;
         coverWrap.prepend(placeholder);
       }, { once: true });
-      coverWrap.append(image);
+      coverWrap.append(photoButton);
     } else {
       const placeholder = document.createElement('div');
       placeholder.className = 'cover-placeholder';
@@ -267,12 +261,6 @@
       soldBadge.textContent = 'Sold';
       coverWrap.append(soldBadge);
     }
-
-    const sparkle = document.createElement('span');
-    sparkle.className = 'cover-sparkle';
-    sparkle.setAttribute('aria-hidden', 'true');
-    sparkle.textContent = '✳';
-    coverWrap.append(sparkle);
 
     const details = document.createElement('div');
     details.className = 'book-details';
@@ -330,13 +318,12 @@
 
     bottom.append(buyButton);
     details.append(heading, authorElement, bottom);
-    if(id && !isSold){const companionsSection=createCompanions(id);if(companionsSection)details.append(companionsSection);}
     card.append(coverWrap, details);
     return card;
   }
 
   async function loadBooks() {
-    if (!bookGrid || !catalogState || !bookCount || !retryButton) return;
+    if (!bookGrid || !catalogState || !retryButton) return;
 
     bookGrid.replaceChildren();
     bookGrid.hidden = true;
@@ -344,7 +331,6 @@
     catalogState.hidden = false;
     catalogState.textContent = 'Finding lovely books for you...';
     retryButton.hidden = true;
-    bookCount.textContent = 'Loading';
 
     try {
       const { data, error } = await getSupabaseClient()
@@ -359,21 +345,18 @@
       const rows = data.filter(
         (row): row is BookRow => typeof row === 'object' && row !== null && !Array.isArray(row) && row.sold === false,
       );
-      bookCount.textContent = String(rows.length);
 
       if (rows.length === 0) {
         catalogState.textContent = 'No books available just yet. Please check back soon.';
         return;
       }
 
-      await loadCompanions();
       bookGrid.append(...rows.map(createBookCard));
       updateBasketButtons();
       bookGrid.hidden = false;
       catalogState.hidden = true;
     } catch (error) {
       console.error('Unable to load books from Supabase:', error);
-      bookCount.textContent = 'Unavailable';
       catalogState.textContent = 'We couldn’t load the books right now. Please try again.';
       retryButton.hidden = false;
     } finally {
@@ -386,15 +369,6 @@
 </script>
 
 <style>
-  :global(.story-companions){margin-top:14px;padding:12px;border-radius:10px;background:#fbe9ee;color:#355747}
-  :global(.story-companions h4){font-family:var(--serif);font-size:16px;font-weight:600;margin:0 0 5px}
-  :global(.story-companions p){font-size:11px;margin:0 0 8px}
-  :global(.companion-row){display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #e6ccd3}
-  :global(.companion-row img){width:48px;height:58px;object-fit:contain;background:white;border-radius:6px}
-  :global(.companion-info){display:grid;gap:4px;flex:1;min-width:0;font-size:11px;overflow-wrap:anywhere}
-  :global(.companion-info button){border:1px solid #b7c9b6;border-radius:16px;padding:7px;background:#e7eee3;color:#355747;font:inherit;font-weight:700;cursor:pointer}
-  :global(.companion-info button:disabled){opacity:.65;cursor:default}
-
   .delivery-note { text-align: center; color: #355747; background: #fbe9ee; padding: 5px 8px; font-size: 11px; line-height: 1.4; }
   :root {
     --ink: #263d32;
@@ -435,7 +409,7 @@
   .header-cta span { margin-left: 8px; color: var(--orange); }
   .header-cta:hover { color: white; background: var(--green); }
 
-  .books-hero { position: relative; overflow: hidden; padding: 28px 0 24px; background: #e9eee5; }
+  .books-hero { position: relative; overflow: hidden; padding: 14px 0 10px; background: #e9eee5; }
   .books-hero .page-width { position: relative; }
   .eyebrow { color: #758174; font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
   .eyebrow > span { margin-right: 7px; color: var(--orange); font-size: 14px; vertical-align: -1px; }
@@ -459,7 +433,7 @@
   .retry-button { display: block; margin: -20px auto 28px; padding: 9px 15px; border: 1px solid #cfd7cb; border-radius: 3px; color: var(--green); background: transparent; cursor: pointer; font-size: 10px; font-weight: 700; }
   .retry-button[hidden] { display: none; }
   .retry-button:hover { color: #fffdf8; background: var(--green); }
-  .basket-link { flex-shrink: 0; display: inline-flex; align-items: center; gap: 7px; padding: 10px 12px; border: 1px solid #d6a09e; border-radius: 999px; color: #523e3d; font-size: 11px; font-weight: 700; transition: background .2s, color .2s; }
+  .basket-link { flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; padding: 11px 15px; border: 2px solid #bd8583; border-radius: 999px; color: #523e3d; font-size: 12px; font-weight: 700; transition: background .2s, color .2s; }
   .basket-link:hover { color: #fffdf8; background: var(--green); }
   .basket-count { min-width: 17px; height: 17px; display: inline-grid; place-items: center; border-radius: 50%; color: #fffdf8; background: var(--green); font-size: 9px; line-height: 1; }
   .book-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 20px; }
@@ -507,10 +481,10 @@
     .brand-name { font-size: 14px; }
     .brand-name b { font-size: 12px; }
     .main-nav { display: none; }
-    .basket-link { gap: 4px; padding: 8px; font-size: 9px; }
+    .basket-link { gap: 5px; padding: 9px 11px; font-size: 10px; }
     .header-cta { padding: 8px 9px; font-size: 9px; }
     .header-cta span { margin-left: 4px; }
-    .books-hero { padding: 18px 0 16px; }
+    .books-hero { padding: 9px 0 7px; }
     .books-hero h1 { font-size: clamp(28px, 8vw, 36px); }
     .books-hero p { max-width: 275px; font-size: 12px; }
     .doodle-flower { top: 8px; right: 2%; font-size: 24px; }
@@ -539,4 +513,21 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
   }
+  .books-hero .page-width { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  .band-copy { min-width:0; }
+  .band-shop-button { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; min-height:46px; padding:10px 18px; border-radius:12px; color:#fffdf8; background:var(--green); font-size:13px; font-weight:700; text-align:center; transition:background .2s; }
+  .band-shop-button:hover { background:var(--green-deep); }
+  @media (max-width:650px) { .books-hero .page-width { gap:8px; } .band-shop-button { max-width:42%; padding:10px; } }
+  .photo-viewer { position:fixed; inset:0; margin:auto; border:0; padding:12px; border-radius:14px; width:min(94vw,850px); max-width:94vw; max-height:94dvh; background:#282c29; color:#fffdf8; }
+  .photo-viewer::backdrop { background:rgba(0,0,0,.78); }
+  .viewer-toolbar { display:flex; justify-content:flex-end; gap:8px; padding-bottom:8px; }
+  .viewer-toolbar button { min-width:44px; min-height:44px; border:1px solid #929b93; border-radius:9px; background:transparent; color:white; font-size:24px; cursor:pointer; }
+  .viewer-stage { width:100%; height:min(70dvh,660px); overflow:auto; overscroll-behavior:contain; touch-action:pan-x pan-y; }
+  .viewer-image { display:block; width:100%; height:100%; object-fit:contain; }
+  .viewer-caption { text-align:center; margin:10px 0 0; font-size:13px; overflow-wrap:anywhere; }
+  :global(.photo-trigger) { display:grid; place-items:center; position:relative; width:100%; border:0; padding:0; background:transparent; cursor:zoom-in; }
+  :global(.photo-trigger:focus-visible) { outline:2px solid #355747; outline-offset:3px; }
+  :global(.photo-zoom-icon) { position:absolute; bottom:4px; right:4px; width:30px; height:30px; display:grid; place-items:center; border-radius:50%; background:#fffdf8; color:#355747; box-shadow:0 1px 5px #263d3220; pointer-events:none; }
+  :global(.photo-zoom-icon svg) { width:18px; height:18px; }
+  :global(body:has(.photo-viewer[open])) { overflow:hidden; }
 </style>
