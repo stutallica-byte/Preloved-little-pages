@@ -110,18 +110,7 @@
                     <button type="button" data-quick-price="other">Other</button>
                   </div>
                 </div>
-                <div>
-                  <label for="book-condition">Condition</label>
-                  <select id="book-condition" name="condition" required>
-                    <option value="">Choose condition</option>
-                    <option value="Excellent">Excellent</option>
-                    <option value="Very good">Very good</option>
-                    <option value="Good">Good</option>
-                  </select>
-                  <div class="quick-options" role="group" aria-label="Quick condition selection">
-                    {['Excellent','Very good','Good'].map((condition) => <button type="button" data-quick-condition={condition} aria-pressed="false">{condition}</button>)}
-                  </div>
-                </div>
+
               </div>
 
 
@@ -223,7 +212,6 @@
   const bookAuthor = document.querySelector<HTMLInputElement>('#book-author');
   const bookDescription = document.querySelector<HTMLTextAreaElement>('#book-description');
   const bookPrice = document.querySelector<HTMLInputElement>('#book-price');
-  const bookCondition = document.querySelector<HTMLSelectElement>('#book-condition');
   const bookCover = document.querySelector<HTMLInputElement>('#book-cover');
   const coverPreview = document.querySelector<HTMLImageElement>("#cover-preview");
   const clearCover = document.querySelector<HTMLButtonElement>("#clear-cover");
@@ -824,7 +812,7 @@
       const pageSize = 500;
       for (let offset = 0; ; offset += pageSize) {
         const { data: page, error } = await supabase.from('books')
-          .select('id,created_at,title,author,price,condition,description,image_url,sold')
+          .select('id,created_at,title,author,price,description,image_url,sold')
           .order('title', { ascending: true }).order('id', { ascending: true })
           .range(offset, offset + pageSize - 1);
         if (request !== inventoryRequest) return;
@@ -861,7 +849,6 @@
   function renderBookRow(book: BookRow): HTMLElement {
     const title = getString(book, ['title', 'name']) ?? 'Untitled book';
     const author = getString(book, ['author', 'authors']) ?? 'Author not listed';
-    const condition = getString(book, ['condition']) ?? 'Condition not listed';
     const sold = book.sold === true;
 
     const row = document.createElement('article');
@@ -895,10 +882,7 @@
     const price = document.createElement('span');
     price.className = 'inventory-price';
     price.textContent = formatPrice(book.price);
-    const conditionLabel = document.createElement('p');
-    conditionLabel.className = 'inventory-condition';
-    conditionLabel.textContent = `Condition: ${condition}`;
-    details.append(name, meta, price, conditionLabel);
+    details.append(name, meta, price);
 
     const status = document.createElement('span');
     status.className = sold ? 'sold-label is-sold' : 'sold-label';
@@ -936,7 +920,7 @@
 
   function beginEdit(book: BookRow) {
     if (savingBook) return;
-    if (!bookId || !bookTitle || !bookAuthor || !bookDescription || !bookPrice || !bookCondition || !currentCover || !bookSold || !saveButton || !cancelEditButton) return;
+    if (!bookId || !bookTitle || !bookAuthor || !bookDescription || !bookPrice || !currentCover || !bookSold || !saveButton || !cancelEditButton) return;
 
     if (bookForm) delete bookForm.dataset.duplicateDraft;
     if (bookCover) bookCover.value = '';
@@ -949,14 +933,6 @@
     if (optionalDetails) optionalDetails.open = Boolean(bookDescription.value);
     bookPrice.value = book.price == null ? '' : String(book.price).replace(/[^\d.]/g, '');
 
-    const condition = getString(book, ['condition']) ?? '';
-    if (condition && !Array.from(bookCondition.options).some((option) => option.value === condition)) {
-      const option = document.createElement('option');
-      option.value = condition;
-      option.textContent = condition;
-      bookCondition.append(option);
-    }
-    bookCondition.value = condition;
     syncQuickOptions();
 
     const coverUrl = getImageUrl(book);
@@ -971,8 +947,8 @@
   }
 
   function duplicateBook(book: BookRow) {
-    if (savingBook || !bookForm || !bookId || !bookTitle || !bookAuthor || !bookDescription || !bookPrice || !bookCondition || !bookSold || !currentCover) return;
-    if (bookForm.dataset.duplicateDraft === 'true' || bookId.value || bookTitle.value.trim() || bookAuthor.value.trim() || bookDescription.value.trim() || bookPrice.value || bookCondition.value || bookCover?.files?.length) {
+    if (savingBook || !bookForm || !bookId || !bookTitle || !bookAuthor || !bookDescription || !bookPrice || !bookSold || !currentCover) return;
+    if (bookForm.dataset.duplicateDraft === 'true' || bookId.value || bookTitle.value.trim() || bookAuthor.value.trim() || bookDescription.value.trim() || bookPrice.value || bookCover?.files?.length) {
       if (!window.confirm('Replace the current unsaved book form with a copy of this listing?')) return;
     }
     resetBookForm();
@@ -981,31 +957,22 @@
     bookDescription.value = getString(book, ['description']) ?? '';
     if (optionalDetails) optionalDetails.open = Boolean(bookDescription.value);
     bookPrice.value = book.price == null ? '' : String(book.price).replace(/[^\d.]/g, '');
-    const condition = getString(book, ['condition']) ?? '';
-    if (condition && !Array.from(bookCondition.options).some(option => option.value === condition)) {
-      bookCondition.add(new Option(condition, condition));
-    }
-    bookCondition.value = condition;
     bookSold.checked = false;
     syncQuickOptions();
     bookForm.dataset.duplicateDraft = 'true';
     currentCover.textContent = 'New listing draft. Choose your own photo for this copy before saving.';
     currentCover.hidden = false;
-    setNotice(dashboardNotice, 'Listing copied. Check the price and condition and add a new cover photo.', 'success');
+    setNotice(dashboardNotice, 'Listing copied. Check the price and add a new cover photo.', 'success');
     selectAdminTab('add-books-tab');
     bookTitle.focus();
   }
 
   const quickPrices = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-quick-price]'));
-  const quickConditions = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-quick-condition]'));
 
   function syncQuickOptions() {
     for (const button of quickPrices) {
       if (button.dataset.quickPrice === 'other') continue;
       button.setAttribute('aria-pressed', String(Boolean(bookPrice?.value) && Number(bookPrice?.value) === Number(button.dataset.quickPrice)));
-    }
-    for (const button of quickConditions) {
-      button.setAttribute('aria-pressed', String(bookCondition?.value === button.dataset.quickCondition));
     }
   }
 
@@ -1020,15 +987,7 @@
       syncQuickOptions();
     });
   }
-  for (const button of quickConditions) {
-    button.addEventListener('click', () => {
-      if (!bookCondition) return;
-      bookCondition.value = button.dataset.quickCondition ?? '';
-      syncQuickOptions();
-    });
-  }
   bookPrice?.addEventListener('input', syncQuickOptions);
-  bookCondition?.addEventListener('change', syncQuickOptions);
 
   function resetBookForm() {
     if (!bookForm || !bookId || !saveButton || !cancelEditButton || !currentCover) return;
@@ -1123,7 +1082,7 @@
 
   async function saveBook(event: SubmitEvent) {
     event.preventDefault();
-    if (!supabase || !bookForm || !bookId || !bookTitle || !bookAuthor || !bookDescription || !bookPrice || !bookCondition || !bookCover || !bookSold) return;
+    if (!supabase || !bookForm || !bookId || !bookTitle || !bookAuthor || !bookDescription || !bookPrice || !bookCover || !bookSold) return;
     clearNotice(dashboardNotice);
 
     if (savingBook) return;
@@ -1179,7 +1138,7 @@
         author: bookAuthor.value.trim(),
         description: bookDescription.value.trim() || null,
         price: parsedPrice,
-        condition: bookCondition.value,
+        ...(!editingId ? { condition: 'Good' } : {}),
         image_url: coverUrl || null,
       };
 
@@ -1375,7 +1334,6 @@
   :global(.inventory-details h3) { margin: 0 0 4px; overflow-wrap: anywhere; font-family: var(--serif); font-size: 15px; font-weight: 500; }
   :global(.inventory-details p) { margin: 0 0 5px; color: #8a8e84; font-size: 9px; overflow-wrap: anywhere; }
   :global(.inventory-price) { display: block; margin-bottom: 3px; color: var(--green); font-size: 10px; font-weight: 700; }
-  :global(.inventory-condition) { margin-bottom: 0 !important; color: #747d72 !important; }
   :global(.sold-label) { padding: 5px 7px; border-radius: 99px; color: #42644c; background: #e0ead9; font-size: 8px; font-weight: 700; }
   :global(.sold-label.is-sold) { color: #865548; background: #f1dcd3; }
   :global(.inventory-actions) { min-width: 0; grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1435,9 +1393,6 @@
   }
   .quick-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .quick-options button { flex: 1 0 auto; min-height: 44px; padding: 6px 10px; border: 1px solid #cfd7cb; border-radius: 5px; background: var(--paper); color: var(--green); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
-  .quick-options button[data-quick-condition="Excellent"] { background: #e0ead9; }
-  .quick-options button[data-quick-condition="Very good"] { background: #f1e5c9; }
-  .quick-options button[data-quick-condition="Good"] { background: #f1dcd3; }
   .quick-options button[aria-pressed="true"] { color: #fffdf8; background: var(--green); border-color: var(--green); }
   .quick-options button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
   .isbn-picker { padding: 12px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--cream); }
