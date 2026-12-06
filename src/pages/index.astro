@@ -33,7 +33,7 @@
         <a href="/our-story/">Our story</a>
       </nav>
 
-      <a class="basket-link" data-basket-link href="/basket/" aria-label="Basket, 0 books">
+      <a class="basket-link" data-basket-link href="/basket/" aria-label="Basket, 0 items">
         Basket <span class="basket-count" data-basket-count>0</span>
       </a>
     </header>
@@ -79,17 +79,17 @@
   </body>
 </html>
 <script>
-  import { getBasketIds, onBasketChange } from '../lib/basket';
+  import { getBasketCount, onBasketChange } from '../lib/basket';
 
   const basketLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-basket-link]')];
 
   function updateBasketCount() {
     try {
-      const count = getBasketIds().length;
+      const count = getBasketCount();
       for (const link of basketLinks) {
         const badge = link.querySelector<HTMLElement>('[data-basket-count]');
         if (badge) badge.textContent = String(count);
-        link.setAttribute('aria-label', `Basket, ${count} ${count === 1 ? 'book' : 'books'}`);
+        link.setAttribute('aria-label', `Basket, ${count} ${count === 1 ? 'item' : 'items'}`);
       }
     } catch (error) {
       console.error('Unable to read the saved basket:', error);
