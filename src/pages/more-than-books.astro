@@ -41,11 +41,9 @@
     <main>
       <section class="books-hero">
         <div class="page-width">
-          <span class="eyebrow"><span aria-hidden="true">✳</span> A little more to love</span>
+          <span class="eyebrow"><span aria-hidden="true">✿</span> A little more to love</span>
           <h1>More than <em>books.</em></h1>
           <p>Adding a little magic to storytime</p>
-          <span class="hero-doodle doodle-flower" aria-hidden="true">✿</span>
-          <span class="hero-doodle doodle-star" aria-hidden="true">✳</span>
         </div>
       </section>
 
@@ -204,12 +202,6 @@
       soldBadge.textContent = 'Sold';
       coverWrap.append(soldBadge);
     }
-
-    const sparkle = document.createElement('span');
-    sparkle.className = 'cover-sparkle';
-    sparkle.setAttribute('aria-hidden', 'true');
-    sparkle.textContent = '✳';
-    coverWrap.append(sparkle);
 
     const details = document.createElement('div');
     details.className = 'book-details';
