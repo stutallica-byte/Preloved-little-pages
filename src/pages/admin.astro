@@ -61,6 +61,8 @@
         <div class="admin-tabs" role="tablist" aria-label="Book management">
           <button type="button" role="tab" id="add-books-tab" aria-controls="add-books-panel" aria-selected="true" tabindex="0">＋ Add Books</button>
           <button type="button" role="tab" id="manage-books-tab" aria-controls="manage-books-panel" aria-selected="false" tabindex="-1">Manage Books</button>
+          <button type="button" role="tab" id="add-toys-tab" aria-controls="add-toys-panel" aria-selected="false" tabindex="-1">＋ Add Soft Toys</button>
+          <button type="button" role="tab" id="manage-toys-tab" aria-controls="manage-toys-panel" aria-selected="false" tabindex="-1">Manage Soft Toys</button>
         </div>
         <div class="admin-layout">
           <section class="panel editor-panel" id="add-books-panel" role="tabpanel" aria-labelledby="add-books-tab">
@@ -162,6 +164,22 @@
             </div>
             <div class="inventory-state" id="inventory-state" role="status" aria-live="polite">Loading your books...</div>
             <div class="inventory-list" id="inventory-list" aria-busy="true"></div>
+          </section>
+          <section class="panel editor-panel" id="add-toys-panel" role="tabpanel" aria-labelledby="add-toys-tab" hidden>
+            <div class="panel-heading"><h2 id="toy-editor-title">Add a soft toy</h2></div>
+            <form id="toy-form">
+              <label for="toy-photo">Take photo or choose from library</label>
+              <input id="toy-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,.heic,.heif" />
+              <img id="toy-photo-preview" alt="Selected soft toy" hidden style="max-width:150px;max-height:150px;object-fit:contain" />
+              <label for="toy-name">Soft toy name</label><input id="toy-name" required maxlength="200" />
+              <label for="toy-price">Price (£)</label><input id="toy-price" type="number" min="0" max="99999999.99" step="0.01" required />
+              <label for="toy-quantity">Quantity available</label><input id="toy-quantity" type="number" min="0" max="2147483647" step="1" value="1" required />
+              <div class="form-actions"><button class="primary-button" type="submit">Save soft toy</button><button id="toy-another" class="quiet-button" type="submit">Save and add another</button><button id="toy-cancel" class="quiet-button" type="button" hidden>Cancel edit</button></div>
+            </form>
+          </section>
+          <section class="panel inventory-panel" id="manage-toys-panel" role="tabpanel" aria-labelledby="manage-toys-tab" hidden>
+            <div class="inventory-heading"><h2>Your soft toys</h2><button id="toy-refresh" class="quiet-button" type="button">Refresh ↻</button></div>
+            <div id="toy-list" class="inventory-list" aria-live="polite"></div>
           </section>
         </div>
       </section>
@@ -409,6 +427,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopIsbnCamera(); });
 
   function selectAdminTab(id: string, focus = false) {
+    if (id === 'manage-toys-tab') void loadToys();
     if (id !== "add-books-tab") { stopIsbnCamera(); isbnRequest++; if (isbnLookup) isbnLookup.disabled = false; }
     for (const tab of adminTabs) {
       const selected = tab.id === id;
@@ -431,7 +450,126 @@
     });
   }
 
+
+  type ToyRow = {id:string;name:string;price:number;quantity:number;image_url:string|null};
+  const toyForm = document.querySelector<HTMLFormElement>('#toy-form');
+  const toyPhoto = document.querySelector<HTMLInputElement>('#toy-photo');
+  const toyPreview = document.querySelector<HTMLImageElement>('#toy-photo-preview');
+  const toyName = document.querySelector<HTMLInputElement>('#toy-name');
+  const toyPrice = document.querySelector<HTMLInputElement>('#toy-price');
+  const toyQuantity = document.querySelector<HTMLInputElement>('#toy-quantity');
+  const toyList = document.querySelector<HTMLElement>('#toy-list');
+  const toyCancel = document.querySelector<HTMLButtonElement>('#toy-cancel');
+  const toyAnother = document.querySelector<HTMLButtonElement>('#toy-another');
+  let editingToy: ToyRow | null = null;
+  let toyPreviewUrl: string | undefined;
+  let toyLoadRequest = 0;
+  let savingToy = false;
+  function showToyPhoto(url?:string) {
+    if (!toyPreview) return;
+    if (url) toyPreview.src = url; else toyPreview.removeAttribute('src');
+    toyPreview.hidden = !url;
+  }
+  function resetToyEditor() {
+    editingToy = null;
+    toyForm?.reset();
+    if (toyPreviewUrl) URL.revokeObjectURL(toyPreviewUrl);
+    toyPreviewUrl = undefined;
+    showToyPhoto();
+    if(toyCancel) toyCancel.hidden = true;
+    if(toyAnother) toyAnother.hidden = false;
+    const title = document.getElementById('toy-editor-title');
+    if(title) title.textContent = 'Add a soft toy';
+  }
+  toyPhoto?.addEventListener('change', () => {
+    if(toyPreviewUrl) URL.revokeObjectURL(toyPreviewUrl);
+    const file = toyPhoto.files?.[0];
+    toyPreviewUrl = file ? URL.createObjectURL(file) : undefined;
+    showToyPhoto(toyPreviewUrl || editingToy?.image_url || undefined);
+  });
+  toyCancel?.addEventListener('click', () => {resetToyEditor(); selectAdminTab('manage-toys-tab');});
+  function editToy(toy:ToyRow) {
+    if(savingToy) return;
+    resetToyEditor();
+    editingToy = toy;
+    if(toyName) toyName.value = toy.name;
+    if(toyPrice) toyPrice.value = String(toy.price);
+    if(toyQuantity) toyQuantity.value = String(toy.quantity);
+    showToyPhoto(toy.image_url || undefined);
+    if(toyCancel) toyCancel.hidden = false;
+    if(toyAnother) toyAnother.hidden = true;
+    const title = document.getElementById('toy-editor-title');
+    if(title) title.textContent = 'Edit soft toy';
+    selectAdminTab('add-toys-tab');
+  }
+  async function loadToys() {
+    if(!supabase || !toyList || dashboardPanel?.hidden) return;
+    const request = ++toyLoadRequest;
+    toyList.textContent = 'Loading soft toys…';
+    try {
+      const rows:ToyRow[] = [];
+      for(let offset=0;;offset+=500){
+        const {data,error}=await supabase.from('soft_toys').select('id,name,price,quantity,image_url').order('name').order('id').range(offset,offset+499);
+        if(request!==toyLoadRequest) return;
+        if(error) throw error;
+        rows.push(...(data || []));
+        if(!data || data.length<500) break;
+      }
+      toyList.replaceChildren();
+      if(!rows.length) toyList.textContent='No soft toys yet.';
+      for(const toy of rows){
+        const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #e7e4da';
+        if(toy.image_url){const image=document.createElement('img');image.src=toy.image_url;image.alt=toy.name;image.style.cssText='width:65px;height:65px;object-fit:contain';row.append(image);}
+        const details=document.createElement('div');details.style.flex='1';
+        const name=document.createElement('strong');name.textContent=toy.name;
+        details.append(name,document.createElement('br'),document.createTextNode(formatPrice(toy.price)+' · '+toy.quantity+' available'));
+        const edit=document.createElement('button');edit.type='button';edit.className='quiet-button';edit.textContent='Edit';edit.onclick=()=>editToy(toy);
+        row.append(details,edit);toyList.append(row);
+      }
+    } catch(error) {if(request===toyLoadRequest) toyList.textContent='Could not load soft toys. Check database setup and refresh.';console.error(error);}
+  }
+  toyForm?.addEventListener('submit', async (event:SubmitEvent)=>{
+    event.preventDefault();
+    if(!supabase || !toyForm || !toyName || !toyPrice || !toyQuantity || savingToy || dashboardPanel?.hidden) return;
+    const name=toyName.value.trim(),price=Number(toyPrice.value),quantity=Number(toyQuantity.value);
+    if(!name || !Number.isFinite(price) || price<0 || !Number.isInteger(quantity) || quantity<0) return;
+    const previous=editingToy;
+    const another=event.submitter===toyAnother && !previous;
+    const original=toyPhoto?.files?.[0];
+    if(!original && !previous?.image_url){setNotice(dashboardNotice,'Choose a soft toy photo first.','error');return;}
+    savingToy=true;
+    const controls=Array.from(toyForm.querySelectorAll<HTMLInputElement|HTMLButtonElement>('input,button'));
+    controls.forEach(c=>c.disabled=true);
+    let uploaded:string|undefined;
+    let committed=false;
+    try{
+      let image_url=previous?.image_url || '';
+      if(original){
+        const file=await optimiseCover(original,true);
+        const path=crypto.randomUUID()+'.jpg';
+        const {error}=await supabase.storage.from('soft-toys-images').upload(path,file,{contentType:'image/jpeg',upsert:false});
+        if(error) throw error;
+        uploaded=path;
+        image_url=supabase.storage.from('soft-toys-images').getPublicUrl(path).data.publicUrl;
+      }
+      const values={name,price,quantity,image_url};
+      const result=previous?await supabase.from('soft_toys').update(values).eq('id',previous.id).select('id').single():await supabase.from('soft_toys').insert(values).select('id').single();
+      if(result.error) throw result.error;
+      committed=true;
+      resetToyEditor();
+      setNotice(dashboardNotice,'Soft toy saved.','success');
+      if(!another) selectAdminTab('manage-toys-tab');else toyName.focus();
+    }catch(error){
+      if(uploaded&&!committed) await supabase.storage.from('soft-toys-images').remove([uploaded]);
+      setNotice(dashboardNotice,'Could not save soft toy: '+(error instanceof Error?error.message:String((error as {message?:string})?.message||'Check database and storage permissions.')),'error');
+    }finally{savingToy=false;controls.forEach(c=>c.disabled=false);}
+  });
+  document.getElementById('toy-refresh')?.addEventListener('click',()=>void loadToys());
+
   function showLogin() {
+    resetToyEditor();
+    toyList?.replaceChildren();
+    toyLoadRequest++;
     resetInventory();
     resetIsbn();
     if (loginPanel) loginPanel.hidden = false;
@@ -854,7 +992,7 @@
   }
 
   // Resize in the browser; only the resulting image is sent to storage.
-  async function optimiseCover(file: File): Promise<File> {
+  async function optimiseCover(file: File, forceJpeg = false): Promise<File> {
     const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'];
     if ((!allowed.includes(file.type) && !/\.(jpe?g|png|webp|avif|heic|heif)$/i.test(file.name)) || file.size > 30 * 1024 * 1024) {
       throw new Error('Choose a supported photo under 30 MB.');
@@ -881,7 +1019,7 @@
         if (blob && blob.size <= 1024 * 1024) break;
       }
       if (!blob || blob.type !== 'image/jpeg' || blob.size > 5 * 1024 * 1024) throw new Error('Photo compression failed. Choose a smaller photo.');
-      if (['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.type) && file.size <= blob.size && scale === 1) return file;
+      if (!forceJpeg && ['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.type) && file.size <= blob.size && scale === 1) return file;
       return new File([blob], 'book-cover.jpg', { type: 'image/jpeg' });
     } finally { URL.revokeObjectURL(url); }
   }
