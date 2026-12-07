@@ -358,7 +358,7 @@
       emailFallback.removeAttribute('href');
     }
     try {
-      const books = await fetchCurrentBooks(ids);
+      const books = await fetchCurrentItems(ids, toyIds);
       const currentIds = getBasketIds();
       const currentToyIds=getToyBasketIds();
       if (currentIds.length !== ids.length || currentIds.some((id, index) => id !== ids[index]) || currentToyIds.length!==toyIds.length || currentToyIds.some((id,index)=>id!==toyIds[index])) {
