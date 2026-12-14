@@ -3,7 +3,10 @@
   "name": "preloved-little-pages",
   "compatibility_date": "2026-11-22",
   "assets": {
-    "directory": "./dist"
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
   },
-  "previews": {}
+  "previews": {},
+  "main": "maintenance-worker.js"
 }
