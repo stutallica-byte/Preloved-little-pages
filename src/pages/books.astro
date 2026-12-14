@@ -317,7 +317,15 @@
     });
 
     bottom.append(buyButton);
-    details.append(heading, authorElement, bottom);
+    details.append(heading, authorElement);
+    const story = getString(row, ['description']);
+    if (story?.trim()) {
+      const description = document.createElement('p');
+      description.className = 'story-description';
+      description.textContent = story;
+      details.append(description);
+    }
+    details.append(bottom);
     card.append(coverWrap, details);
     return card;
   }
@@ -452,6 +460,7 @@
   :global(.book-heading h3) { min-width: 0; margin: 0; overflow-wrap: anywhere; font-family: var(--serif); font-size: 17px; font-weight: 500; letter-spacing: -.025em; line-height: 1.2; }
   :global(.price) { flex-shrink: 0; padding-top: 2px; color: var(--green); font-size: 12px; font-weight: 700; }
   :global(.author) { margin: 5px 0 14px; color: #92958b; font-size: 10px; }
+  :global(.story-description) { margin: 0 0 12px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
   :global(.book-bottom) { display: flex; align-items: center; justify-content: flex-end; gap: 7px; padding-top: 12px; border-top: 1px solid var(--line); }
   :global(.buy-button) { flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 11px; border: 0; border-radius: 3px; color: #fffdf8; background: var(--green); cursor: pointer; font-size: 9px; font-weight: 700; transition: background .2s ease; }
   :global(.buy-button:hover) { background: var(--green-deep); }

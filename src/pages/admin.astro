@@ -117,8 +117,8 @@
 
               <details class="optional-details" id="optional-details">
                 <summary>Additional details (optional)</summary>
-                <label for="book-description">Description</label>
-                <textarea id="book-description" name="description" rows="3" maxlength="2000" placeholder="Any additional details"></textarea>
+                <label for="book-description">Story description</label>
+                <textarea id="book-description" name="description" rows="3" maxlength="2000" placeholder="Short story description in your own words"></textarea>
               </details>
               <input id="book-sold" name="sold" type="checkbox" hidden />
 
@@ -378,26 +378,75 @@
     setIsbnStatus('');
   }
 
+  // ISBN sources provide reference text, not an original AI-written synopsis.
+  function shortStoryDescription(value: unknown): string {
+    const raw = typeof value === 'string' ? value : value && typeof value === 'object' && 'value' in value && typeof value.value === 'string' ? value.value : '';
+    const doc = new DOMParser().parseFromString(raw, 'text/html');
+    doc.querySelectorAll('script,style').forEach(node => node.remove());
+    const plain = (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const words = plain.split(' ');
+    if (words.length <= 50) return plain;
+    const first = words.slice(0, 50).join(' ');
+    const boundary = Math.max(first.lastIndexOf('. '), first.lastIndexOf('! '), first.lastIndexOf('? '));
+    return boundary >= 60 ? first.slice(0, boundary + 1) : first + '…';
+  }
+
+  async function isbnJson(url: string) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(7000) });
+    if (!response.ok) throw new Error('Lookup failed');
+    return response.json();
+  }
+
   async function findIsbn() {
     if (!isbnInput || !isbnLookup || savingBook) return;
     const isbn = normaliseIsbn(isbnInput.value);
     if (!isbn) { setIsbnStatus('Enter a valid 10- or 13-digit ISBN.'); return; }
     const request = ++isbnRequest;
     isbnLookup.disabled = true;
-    setIsbnStatus('Looking for book details…');
+    setIsbnStatus('Looking for book details and story…');
+    const active = () => request === isbnRequest && !savingBook;
     try {
-      const response = await fetch('https://openlibrary.org/api/books?bibkeys=ISBN:' + encodeURIComponent(isbn) + '&format=json&jscmd=data', { signal: AbortSignal.timeout(12000) });
-      if (!response.ok) throw new Error('Lookup failed');
-      const result = await response.json();
-      if (request !== isbnRequest || savingBook) return;
-      const book = result['ISBN:' + isbn];
-      if (!book || typeof book.title !== 'string') { setIsbnStatus('No match found. You can enter the details manually.'); return; }
-      const authors = Array.isArray(book.authors) ? book.authors.map((author: {name?: string}) => author.name).filter(Boolean).join(', ') : '';
-      if (bookTitle && !bookTitle.value.trim()) bookTitle.value = book.title.slice(0, 200);
-      if (bookAuthor && !bookAuthor.value.trim()) bookAuthor.value = authors.slice(0, 200);
-      setIsbnStatus('Book found: ' + book.title + '. Check the title and author before saving. Existing entries are kept.');
+      const [library, google] = await Promise.allSettled([
+        isbnJson('https://openlibrary.org/api/books?bibkeys=ISBN:' + encodeURIComponent(isbn) + '&format=json&jscmd=data'),
+        isbnJson('https://www.googleapis.com/books/v1/volumes?q=isbn:' + encodeURIComponent(isbn))
+      ]);
+      if (!active()) return;
+      const book = library.status === 'fulfilled' ? library.value['ISBN:' + isbn] : undefined;
+      const volume = google.status === 'fulfilled' && Array.isArray(google.value.items)
+        ? google.value.items.map((item: any) => item.volumeInfo).find((info: any) => Array.isArray(info?.industryIdentifiers) && info.industryIdentifiers.some((id: any) => normaliseIsbn(String(id.identifier ?? '')) === isbn))
+        : undefined;
+      const title = typeof book?.title === 'string' ? book.title : volume?.title;
+      if (typeof title !== 'string') {
+        setIsbnStatus('No book match available. You can enter the details manually.');
+        return;
+      }
+      const authors = Array.isArray(book?.authors) ? book.authors.map((author: {name?: string}) => author.name).filter(Boolean).join(', ') : Array.isArray(volume?.authors) ? volume.authors.join(', ') : '';
+      const matchingTitle = !bookTitle?.value.trim() || bookTitle.value.trim().toLowerCase() === title.trim().toLowerCase();
+      if (bookTitle && !bookTitle.value.trim()) bookTitle.value = title.slice(0, 200);
+      if (bookAuthor && !bookAuthor.value.trim() && matchingTitle) bookAuthor.value = authors.slice(0, 200);
+      if (!matchingTitle) { setIsbnStatus('Book found: ' + title + '. Existing title differs; check or clear existing details before looking up again.'); return; }
+      let story = shortStoryDescription(volume?.description);
+      if (!story && !bookDescription?.value.trim()) {
+        try {
+          const edition = await isbnJson('https://openlibrary.org/isbn/' + encodeURIComponent(isbn) + '.json');
+          story = shortStoryDescription(edition.description);
+          const key = edition.works?.[0]?.key;
+          if (!story && active() && typeof key === 'string' && /^\/works\/OL\d+W$/.test(key)) {
+            const work = await isbnJson('https://openlibrary.org' + key + '.json');
+            story = shortStoryDescription(work.description);
+          }
+        } catch { /* Metadata is still usable if the story lookup fails. */ }
+      }
+      if (!active()) return;
+      if (bookDescription && !bookDescription.value.trim() && story && bookTitle?.value.trim().toLowerCase() === title.trim().toLowerCase()) {
+        bookDescription.value = story;
+        if (optionalDetails) optionalDetails.open = true;
+        setIsbnStatus('Book found. Story reference added. Rewrite in your own words or confirm reuse rights before saving.');
+      } else {
+        setIsbnStatus('Book found: ' + title + '. ' + (bookDescription?.value.trim() ? 'Existing description kept.' : 'No story description available; add your own.') + ' Check details before saving.');
+      }
     } catch {
-      if (request === isbnRequest) setIsbnStatus('Lookup unavailable. Please enter the book details manually.');
+      if (active()) setIsbnStatus('Lookup unavailable. Please enter the book details manually.');
     } finally {
       if (request === isbnRequest) isbnLookup.disabled = false;
     }
